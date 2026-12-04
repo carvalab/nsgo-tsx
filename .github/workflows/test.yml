@@ -1,0 +1,62 @@
+name: Test
+
+# Tests the module and the examples on macOS, each example from its own directory, where its nsgo.yaml enables the plugin, and the runtime in Chromium.
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: test-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  host:
+    name: Test (macOS)
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: go.sum
+      - name: Test the module and the templates
+        run: go tool nsgo test -- -timeout=20m
+      - name: Test each example's Go and TSX
+        run: |
+          for dir in examples/*/; do
+            (cd "$dir" && go tool nsgo test)
+          done
+
+  web:
+    name: Test (web)
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 45
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: go.sum
+      - name: Test the shared JavaScript API in Chromium
+        run: go tool nsgo test -target web ./internal/js
+      - name: Test the TSX runtime in Chromium
+        run: go tool nsgo test -target web .
+      - name: Test package trust in Chromium
+        run: go tool nsgo test -target web ./pkg

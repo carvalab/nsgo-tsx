@@ -1,0 +1,108 @@
+name: Check
+
+# Checks Go formatting, builds and vets the module for every target TSX runs on, and type-checks the examples' TSX; test.yml runs the tests.
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: check-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  format:
+    name: Go formatting
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Check tracked Go files
+        run: |
+          unformatted=$(git ls-files -z -- '*.go' | xargs -0 -r gofmt -l)
+          if [ -n "$unformatted" ]; then
+            printf '%s\n' "$unformatted"
+            exit 1
+          fi
+
+  # Every target but Apple's mobile ones, which need Xcode's SDKs, and the mini programs, which refuse TSX. Two runners vet half each.
+  targets:
+    name: Build and vet (${{ matrix.name }})
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: desktop and web
+            targets: macos_arm64,macos_x64,windows_x64,windows_arm64,linux_x64,linux_arm64,web
+          - name: Android, HarmonyOS and terminal
+            targets: android_arm64,harmonyos,tui
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: go.sum
+      - name: Build and vet
+        env:
+          TARGETS: ${{ matrix.targets }}
+        run: go tool nsgo check -target "$TARGETS" -jobs 2
+
+  apple:
+    name: Build and vet (Apple)
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: go.sum
+      - name: Build and vet iOS, tvOS and watchOS
+        run: go tool nsgo check -target ios,ios_simulator,tvos,tvos_simulator,watchos,watchos_simulator
+
+  # An app's TSX is type-checked by the plugin only where its nsgo.yaml enables it, so each example is checked in its own directory.
+  examples:
+    name: Check the examples
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 20
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: go.sum
+      - name: Vet and type-check each example
+        run: |
+          for dir in examples/*/; do
+            (cd "$dir" && go tool nsgo check)
+          done

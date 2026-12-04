@@ -1,0 +1,15 @@
+NSGo TSX
+Copyright 2026 ONEO <https://oneo.me>
+
+NSGo TSX is a Go port of the TSX runtime and bundler of Native Shell (NSH), https://github.com/longbridge/nsh,
+Copyright 2026 Longbridge <https://longbridge.com>, licensed under the Apache
+License, Version 2.0. NSGo TSX is not affiliated with, or endorsed by, Longbridge.
+
+The Go packages ported from NSH are modified: Rust is translated into Go, names
+follow Go conventions, and behavior differs where ARCHITECTURE.md records it.
+ARCHITECTURE.md's "Code map" names the NSH crate each package comes from.
+
+The fonts in internal/woff/testdata/ are Pacifico,
+https://github.com/googlefonts/Pacifico, Copyright 2018 The Pacifico Project
+Authors, licensed under the SIL Open Font License, Version 1.1. That
+directory's OFL.txt file holds the full text.

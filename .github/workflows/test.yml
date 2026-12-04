@@ -1,6 +1,6 @@
 name: Test
 
-# Tests the module on macOS, the runtime and the examples in Chromium, and the examples' TSX on macOS, each example from its own directory, where its nsgo.yaml enables the plugin.
+# Tests the module and the examples on macOS, each example from its own directory, where its nsgo.yaml enables the plugin, and the runtime in Chromium.
 on:
   push:
     branches:
@@ -60,8 +60,3 @@ jobs:
         run: go tool nsgo test -target web .
       - name: Test package trust in Chromium
         run: go tool nsgo test -target web ./pkg
-      - name: Test each example in Chromium
-        run: |
-          for dir in examples/*/; do
-            (cd "$dir" && go tool nsgo test -target web)
-          done

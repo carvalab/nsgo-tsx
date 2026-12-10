@@ -15,7 +15,7 @@ TSX began as a Go port of NSH's TypeScript runtime, part by part; it now grows i
 | `nsh-js` `hot.rs`, `chunks.rs` | `pkg/bundler/hot.go`, `split.go` (their runtimes), `pkg/tsx/components.go` | Hot updates; chunks loaded on demand |
 | `nsh-js` `animated.rs`, `touch.rs`, `canvas.rs` | `pkg/tsx`: `animated.go`, `touch.go`, `canvas.go` | Animation, gestures and the responder, Canvas 2D |
 | `nsh-js` `i18n.rs`, `nsh-core` `i18n.rs`, `nsh-i18n` | `pkg/tsx`: `translations.go`, `i18n.go`; `pkg/compiler/app.go` | An app's text: `t`, `setLocale`, the languages and the fallbacks; `locales/` files |
-| `nsh-js` `env.rs`, `platform_modules.rs`, `desktop.rs`, `host_channel.rs` | `pkg/tsx`: `env.go`, `platform.go`, `services.go`, `host.go` | The environment, services, `nsgo/mobile`, `nsgo/desktop`, `host` |
+| `nsh-js` `env.rs`, `platform_modules.rs`, `desktop.rs`, `host_channel.rs`, `nsh-base`'s `title_bar.rs` | `pkg/tsx`: `env.go`, `platform.go`, `desktop.go`, `services.go`, `host.go` | The environment, services, `nsgo/mobile`, `nsgo/desktop`, `TitleBar`, `host` |
 | `nsh-js` `web/` | `pkg/websrc/web.js`, `pkg/tsx`: `web.go`, `intl.js`, `intl.go` | Web APIs and `Intl` |
 | `nsh-js` `sandbox.rs`, `nsh-core` `access.rs` | `pkg/tsx/sandbox.go`, NSGo's `core/access.go` | Time budgets, stack depth, hardening, quotas; capabilities |
 | `nsh-js` `declarations.rs` | `pkg/tsx/declarations.go`, `pkg/types/*.d.ts` | `.nsgo/types` |
@@ -108,6 +108,9 @@ Each `js.Runtime` on the web is a realm of its own, a hidden iframe of the page'
 | rust-i18n finds a key by dropping the locale's last subtag (`zh-Hant-TW`, `zh-Hant`, `zh`) | `i18n.Parent`'s CLDR parents, then English (`zh-CN` asks `zh-Hans`, `en-AU` asks `en-001`) | CLDR knows the parents a tag really has, and NSGo already falls back by them |
 | `nsh-i18n` reads an app's `locales/` when it builds and ships the text in its package | `compiler.App` reads them from the app's own files when it starts, the folder embedded with its sources | A Go app ships its files itself, and the tool compiles only its bundles |
 | `nsh/i18n` and the shown language read through `nsh`'s `locale()` | `nsgo/i18n` also has `language()`, and NSGo's `i18n.Catalog.Match` picks the shown language from the app's one locale | An app's locale and its text's language differ (`zh-CN` shows `zh-Hans`), as NSGo's own text already has it; NSGo has no list of the user's preferred languages to pick from |
+| A `TitleBar` that measures where it is in the window again when a container around it moves it without changing its frame in that container, and animates its insets as the controls come into a full-screen bar | It measures from its `OnLayout`, when its own frame changes, and sets the insets at once | NSGo reports a view's layout when its frame in its parent changes, and the bar's own width changes whenever a pane beside it does; a delay to the insets would need a transition on padding |
+| `Tray.set` replacing one icon's options, with title runs, colors and a placement | `Tray.set` making the app's icon once over `desktop.NewTray` and following its title, tooltip, drawing, menu and click; `title` is a plain string beside the icon, which only macOS shows | `desktop.Tray` takes a string title, and a view that draws the icon |
+| `Application.on` with a payload for each event it reports | `on("reopen")` alone | The rest of the app's events are not in `nsgo/desktop` yet |
 | `nsh.json` | `nsgo.yaml` | Configuration is YAML |
 | `nsh check` downloads `tsc` from npm | `go run` builds it | Only Go is assumed |
 | The modules `nsh`, `nsh/*`, `nsh:rt` | `nsgo`, `nsgo/*`, `nsgo:rt` | The product's name |

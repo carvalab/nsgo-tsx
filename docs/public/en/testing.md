@@ -23,6 +23,8 @@ test("counts presses", async () => {
 ```
 
 - Target elements by `testID` (`id:presses`), accessibility role and label (`role:button[Press me]`), or visible text.
+- A test file's realm has the web APIs the app's has: `new URL(...)`, `URLSearchParams`, `TextEncoder`, but no network.
+- `toMatchObject` checks the expected object's keys deep, an array element by element, and names the key that differs; `toEqual` needs every key.
 - Without a manual clock, `waitFor` and `waitUntil` advance time frame by frame, matching device behavior.
 
 ## Control time with a manual clock

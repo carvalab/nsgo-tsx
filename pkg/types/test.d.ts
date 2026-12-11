@@ -218,6 +218,8 @@ export declare class Expectation {
   readonly rejects: Rejection;
   toBe(expected: unknown): void;
   toEqual(expected: unknown): void;
+  /** Its keys, deep, as the object's: an array matches element by element, and the object may hold more keys than `expected`. */
+  toMatchObject(expected: object): void;
   toContain(item: unknown): void;
   toMatch(pattern: string | RegExp): void;
   toHaveLength(length: number): void;

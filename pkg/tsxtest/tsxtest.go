@@ -32,6 +32,7 @@ import (
 	"github.com/nsgo-dev/nsgo-tsx/pkg/bundler"
 	"github.com/nsgo-dev/nsgo-tsx/pkg/compiler"
 	"github.com/nsgo-dev/nsgo-tsx/pkg/tsx"
+	"github.com/nsgo-dev/nsgo-tsx/pkg/websrc"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
@@ -162,6 +163,22 @@ func runFile(t *testing.T, fsys fs.FS, file string) {
 	start(t, fsys, file).runTests(t)
 }
 
+// webProgram is the web APIs, as the app's realm defines them: a test file's realm has the same globals (URL and
+// URLSearchParams among them) without the app's network.
+var webProgram = js.MustCompile(websrc.Web.Name, websrc.Web.Source, true)
+
+// installWeb defines the web APIs' globals in vm, as an app's realm has them.
+func installWeb(vm *js.Runtime) error {
+	v, err := vm.RunProgram(webProgram)
+	if err != nil {
+		return err
+	}
+	install, _ := js.AssertFunction(v)
+	natives := tsx.WebNatives(vm, func() int64 { return time.Now().UnixMilli() })
+	_, err = install(js.Undefined(), vm.GlobalObject(), natives)
+	return err
+}
+
 // start runs a test file's bundle with the globals it writes with, and
 // returns the runner its tests run on.
 func start(t *testing.T, fsys fs.FS, file string) *runner {
@@ -172,6 +189,9 @@ func start(t *testing.T, fsys fs.FS, file string) *runner {
 	r := &runner{vm: js.New(), fsys: fsys, dir: path.Dir(file), t: t, notify: make(chan struct{}, 1)}
 	t.Cleanup(r.vm.Close)
 	r.vm.SetFieldNameMapper(js.UncapFieldNameMapper())
+	if err := installWeb(r.vm); err != nil {
+		t.Fatal(err)
+	}
 	install, err := r.vm.RunString(testSource)
 	if err != nil {
 		t.Fatal(err)

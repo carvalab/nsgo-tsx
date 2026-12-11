@@ -89,11 +89,25 @@ func (r *runtime) pastedFile(f core.PastedFile) js.Value {
 	return r.newFile(f.Data, f.Name, f.MIME)
 }
 
-func (r *runtime) webNatives() *js.Object {
-	n := r.vm.NewObject()
-	set := func(name string, f func(call js.FunctionCall) js.Value) { _ = n.Set(name, r.function(f)) }
+// webRealm is what the web APIs need from the realm they define their globals in: its VM, the
+// clock, the requests' answer and the blobs named by URL.
+type webRealm struct {
+	vm    *js.Runtime
+	now   func() int64
+	fetch func(call js.FunctionCall) js.Value
+	// base is the URL a relative one resolves against, empty for none.
+	base  string
+	blobs map[string]blobEntry
+	seq   *int
+}
+
+// webNatives returns the natives web.js is called with.
+func webNatives(realm *webRealm) *js.Object {
+	r := realm
+	n := realm.vm.NewObject()
+	set := func(name string, f func(call js.FunctionCall) js.Value) { _ = n.Set(name, realm.vm.ToValue(f)) }
 	set("now", func(js.FunctionCall) js.Value {
-		return r.vm.ToValue(r.millis(r.cx.Now()))
+		return r.vm.ToValue(float64(r.now()))
 	})
 	set("utf8Encode", func(call js.FunctionCall) js.Value {
 		return r.encodeUTF8(arg(call, 0))
@@ -209,10 +223,15 @@ func (r *runtime) webNatives() *js.Object {
 		}
 		return r.urlParts(u)
 	})
-	set("baseURL", func(js.FunctionCall) js.Value { return r.vm.ToValue(r.base) })
+	set("baseURL", func(js.FunctionCall) js.Value {
+		if r.base == "" {
+			return js.Undefined()
+		}
+		return r.vm.ToValue(r.base)
+	})
 	set("blobURL", func(call js.FunctionCall) js.Value {
-		r.blobSeq++
-		url := fmt.Sprintf("blob:nsgo/%d", r.blobSeq)
+		*r.seq++
+		url := fmt.Sprintf("blob:nsgo/%d", *r.seq)
 		if r.blobs == nil {
 			r.blobs = map[string]blobEntry{}
 		}
@@ -237,6 +256,21 @@ func (r *runtime) webNatives() *js.Object {
 	return n
 }
 
+// webNatives are the natives of the app's own realm.
+func (r *runtime) webNatives() *js.Object {
+	return webNatives(&webRealm{vm: r.vm, now: func() int64 { return int64(r.millis(r.cx.Now())) }, fetch: r.fetch,
+		base: r.base, blobs: r.blobs, seq: &r.blobSeq})
+}
+
+// WebNatives returns the natives web.js is called with, for a realm outside an app's runtime: a test
+// file's, which has no app clock and no network. nsgo-tsx's own packages define the web globals with it.
+func WebNatives(vm *js.Runtime, now func() int64) *js.Object {
+	seq := new(int)
+	return webNatives(&webRealm{vm: vm, now: now, seq: seq, fetch: func(js.FunctionCall) js.Value {
+		return vm.ToValue(js.Undefined()) // no network in a test file's realm: the request fails
+	}})
+}
+
 // blobEntry is what a blob: URL names: a blob's bytes and type.
 type blobEntry struct {
 	bytes []byte
@@ -244,7 +278,17 @@ type blobEntry struct {
 }
 
 // bytes reads an ArrayBuffer or a view of one.
-func (r *runtime) bytes(v js.Value) []byte {
+func (r *runtime) bytes(v js.Value) []byte { return bytesOf(r.vm, v) }
+
+// bytes, encodeUTF8 and urlParts are the same, for a realm outside a runtime.
+func (r *webRealm) bytes(v js.Value) []byte { return bytesOf(r.vm, v) }
+func (r *webRealm) encodeUTF8(v js.Value) js.Value {
+	return r.vm.ToValue(r.vm.NewArrayBuffer([]byte(v.String())))
+}
+func (r *webRealm) urlParts(u *url.URL) *js.Object { return urlPartsOf(r.vm, u) }
+
+// bytesOf reads an ArrayBuffer or a view of one, in vm.
+func bytesOf(vm *js.Runtime, v js.Value) []byte {
 	switch x := v.Export().(type) {
 	case js.ArrayBuffer:
 		return x.Bytes()
@@ -449,8 +493,11 @@ func formEncode(s string) string {
 	return b.String()
 }
 
-func (r *runtime) urlParts(u *url.URL) *js.Object {
-	o := r.vm.NewObject()
+func (r *runtime) urlParts(u *url.URL) *js.Object { return urlPartsOf(r.vm, u) }
+
+// urlPartsOf is the URL's parts, for vm.
+func urlPartsOf(vm *js.Runtime, u *url.URL) *js.Object {
+	o := vm.NewObject()
 	href := u.String()
 	_ = o.Set("href", href)
 	_ = o.Set("protocol", u.Scheme+":")

@@ -23,6 +23,8 @@ test("counts presses", async () => {
 ```
 
 - 可通过 `testID`（`id:presses`）、无障碍角色与标签（`role:button[Press me]`）或可见文本定位元素。
+- 测试文件的 realm 拥有与应用相同的 Web API：`new URL(...)`、`URLSearchParams`、`TextEncoder`，但没有网络。
+- `toMatchObject` 深层检查期望对象里的键，数组逐个元素比对，并指出不一致的键；`toEqual` 要求全部键都一致。
 - 未开启手动时钟时，`waitFor` 与 `waitUntil` 会逐帧推进时间，与真机行为一致。
 
 ## 使用手动时钟控制时间

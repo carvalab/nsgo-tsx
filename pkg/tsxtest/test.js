@@ -44,6 +44,25 @@
     const ka = Object.keys(a), kb = Object.keys(b);
     return ka.length === kb.length && ka.every((k) => equal(a[k], b[k]));
   };
+  // subset names the first place got does not match want: every key of want, deep, with arrays element by element.
+  const subset = (want, got, at = "") => {
+    const where = at || "the value";
+    if (Array.isArray(want) || Array.isArray(got)) {
+      if (!Array.isArray(want) || !Array.isArray(got) || want.length !== got.length) return where;
+      for (let i = 0; i < want.length; i++) {
+        const diff = subset(want[i], got[i], `${at}[${i}]`);
+        if (diff) return diff;
+      }
+      return null;
+    }
+    if (want === null || typeof want !== "object") return Object.is(want, got) ? null : where;
+    if (got === null || typeof got !== "object") return where;
+    for (const k of Object.keys(want)) {
+      const diff = subset(want[k], got[k], at ? `${at}.${k}` : k);
+      if (diff) return diff;
+    }
+    return null;
+  };
   const matches = (message, pattern) =>
     pattern == null || (pattern instanceof RegExp ? pattern.test(message) : message.includes(String(pattern)));
   const expect = (value, negate = false) => {
@@ -69,6 +88,10 @@
       },
       toBe: (x) => check(Object.is(value, x), `to be ${show(x)}`),
       toEqual: (x) => check(equal(value, x), `to equal ${show(x)}`),
+      toMatchObject: (want) => {
+        const diff = subset(want, value);
+        check(diff === null, `to match object ${show(want)}${diff ? `, but ${diff} differs` : ""}`);
+      },
       toContain: (x) => check(typeof value === "string" ? value.includes(x) : [...value].some((v) => equal(v, x)), `to contain ${show(x)}`),
       toMatch: (p) => check(p instanceof RegExp ? p.test(value) : String(value).includes(p), `to match ${show(String(p))}`),
       toHaveLength: (n) => check(value?.length === n, `to have length ${n}`),

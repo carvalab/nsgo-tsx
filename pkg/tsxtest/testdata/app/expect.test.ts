@@ -24,3 +24,16 @@ test("toBeNull, toBeUndefined and toBeDefined tell null, undefined and a value a
   expect(thrown(() => expect(null).toBeUndefined())).toBe("expected null to be undefined");
   expect(thrown(() => expect(null).not.toBeDefined())).toBe("expected null not to be defined");
 });
+
+test("toMatchObject checks the object's keys deep, and arrays element by element", () => {
+  const song = { id: "x", name: "La 2x4", tags: ["tango"], album: { title: "A", year: "2001" } };
+  // The object may hold more keys than the expected one; an array matches element by element.
+  expect(song).toMatchObject({ id: "x", tags: ["tango"], album: { year: "2001" } });
+  expect({ songs: [song] }).toMatchObject({ songs: [{ name: "La 2x4" }] });
+  expect(song).not.toMatchObject({ id: "y" });
+  expect({ id: "x" }).not.toMatchObject({ tags: [] });
+  // The message names the key that differs, the array's index included.
+  expect(thrown(() => expect(song).toMatchObject({ album: { year: "2002" } }))).toContain("album.year differs");
+  expect(thrown(() => expect(song).toMatchObject({ tags: ["tango", "rock"] }))).toContain("tags differs");
+  expect(thrown(() => expect(song).toMatchObject({ tags: ["rock"] }))).toContain("tags[0] differs");
+});

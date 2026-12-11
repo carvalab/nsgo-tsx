@@ -211,13 +211,27 @@ export declare class Keyboard {
 export declare class Rejection {
   private constructor();
   toThrow(message?: string | RegExp | null): Promise<void>;
+  /** `toMatchObject` of the value it rejected with, an error's `name` and `message` among the properties. */
+  toMatchObject(expected: object): Promise<void>;
+}
+/** The checks of what a promise resolves to. */
+export declare class Resolution {
+  private constructor();
+  /** `toMatchObject` of the value it resolved to. */
+  toMatchObject(expected: object): Promise<void>;
 }
 export declare class Expectation {
   private constructor();
   readonly not: Expectation;
   readonly rejects: Rejection;
+  readonly resolves: Resolution;
   toBe(expected: unknown): void;
   toEqual(expected: unknown): void;
+  /**
+   * Its keys deep, the object may hold more: an array matches item by item, all of them, a key present as
+   * `undefined` counts, and a Date, a Map, a Set and an Error match one of their own class.
+   */
+  toMatchObject(expected: object): void;
   toContain(item: unknown): void;
   toMatch(pattern: string | RegExp): void;
   toHaveLength(length: number): void;

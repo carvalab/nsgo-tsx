@@ -23,6 +23,8 @@ test("counts presses", async () => {
 ```
 
 - Target elements by `testID` (`id:presses`), accessibility role and label (`role:button[Press me]`), or visible text.
+- A test file's realm has the web APIs the app's has: `new URL(...)`, `URLSearchParams`, `TextEncoder`. Its requests fail: `fetch` rejects with a `TypeError`, as a test app's request with no route.
+- `toMatchObject` matches the expected object's keys deep, an array item by item, all of them, and a key the value holds as `undefined` counts; a `Date`, a `Map`, a `Set` and an `Error` match one of their own class. `rejects` and `resolves` check a promise's value the same way. `toEqual` needs every key.
 - Without a manual clock, `waitFor` and `waitUntil` advance time frame by frame, matching device behavior.
 
 ## Control time with a manual clock

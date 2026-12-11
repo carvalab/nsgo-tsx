@@ -32,19 +32,53 @@
 
   const show = (v) => {
     try {
+      if (v instanceof Error) return `${v.name}(${JSON.stringify(v.message)})`;
       return typeof v === "string" ? JSON.stringify(v) : JSON.stringify(v) ?? String(v);
     } catch {
       return String(v);
     }
   };
+  // tag names what a value is, as NSH's values.rs tells a Date from a Map and an Error.
+  const tag = (v) => Object.prototype.toString.call(v).slice(8, -1);
+  // plain is an object whose keys may be a subset of another's: not a Date, a Map, a Set or an Error.
+  const plain = (v) => v !== null && typeof v === "object" && tag(v) === "Object";
+  // equal is toEqual: every key, deep, and a Date by its time, a RegExp by its source and flags, a Map and a
+  // Set by their entries, an Error by its name and message (NSH's values.rs:167).
   const equal = (a, b) => {
     if (Object.is(a, b)) return true;
     if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
-    if (Array.isArray(a) !== Array.isArray(b)) return false;
+    const t = tag(a);
+    if (t !== tag(b)) return false;
+    if (t === "Date") return Object.is(a.getTime(), b.getTime());
+    if (t === "RegExp") return a.source === b.source && a.flags === b.flags;
+    if (t === "Map" || t === "Set") {
+      const xs = [...a], ys = [...b], used = ys.map(() => false);
+      return xs.length === ys.length && xs.every((x) => {
+        const i = ys.findIndex((y, j) => !used[j] && equal(x, y));
+        return i >= 0 && (used[i] = true);
+      });
+    }
+    if (a instanceof Error) return a.name === b.name && a.message === b.message && equal({ ...a }, { ...b });
     const ka = Object.keys(a), kb = Object.keys(b);
     return ka.length === kb.length && ka.every((k) => equal(a[k], b[k]));
   };
-  const matches = (message, pattern) =>
+  // matches is toMatchObject (NSH's values.rs:105, :246): every key of want is in got, even as undefined, and
+  // matches; a plain object matches as a subset in turn, an array item by item all of them, the rest as toEqual says.
+  const matches = (want, got) => {
+    if (Array.isArray(want)) {
+      return Array.isArray(got) && want.length === got.length && want.every((x, i) => matches(x, got[i]));
+    }
+    if (!plain(want)) return equal(want, got);
+    if (got === null || typeof got !== "object") return false;
+    const keys = Object.keys(got);
+    return Object.keys(want).every((k) => (got[k] !== undefined || keys.includes(k)) && matches(want[k], got[k]));
+  };
+  // wanted fails unless want is what toMatchObject takes: an object (NSH's module.rs:3695).
+  const wanted = (want) => {
+    if (want !== null && typeof want === "object") return;
+    throw new Error(`\`toMatchObject\` takes an object of the properties to match, not ${show(want)}`);
+  };
+  const matched = (message, pattern) =>
     pattern == null || (pattern instanceof RegExp ? pattern.test(message) : message.includes(String(pattern)));
   const expect = (value, negate = false) => {
     const check = (ok, what) => {
@@ -60,15 +94,51 @@
             try {
               await (typeof value === "function" ? value() : value);
             } catch (e) {
-              if (matches(String(e?.message ?? e), pattern)) return;
+              if (matched(String(e?.message ?? e), pattern)) return;
               throw new Error(`expected a rejection matching ${show(pattern)}, got ${show(e?.message ?? e)}`);
             }
             throw new Error("expected a rejection");
+          },
+          async toMatchObject(want) {
+            wanted(want);
+            let error, rejected = false;
+            try {
+              await (typeof value === "function" ? value() : value);
+            } catch (e) {
+              rejected = true;
+              error = e;
+            }
+            if (rejected && matches(want, error)) return;
+            throw new Error(rejected
+              ? `expected the promise to reject with a value matching ${show(want)}; it rejected with ${show(error)}`
+              : `expected the promise to reject with a value matching ${show(want)}; it resolved`);
+          },
+        };
+      },
+      get resolves() {
+        return {
+          get not() {
+            return expect(value, !negate).resolves;
+          },
+          async toMatchObject(want) {
+            wanted(want);
+            let resolved;
+            try {
+              resolved = await (typeof value === "function" ? value() : value);
+            } catch (e) {
+              throw new Error(`expected the promise to resolve; it rejected with ${show(e)}`);
+            }
+            if (matches(want, resolved) !== negate) return;
+            throw new Error(`expected ${show(resolved)} ${negate ? "not " : ""}to match object ${show(want)}`);
           },
         };
       },
       toBe: (x) => check(Object.is(value, x), `to be ${show(x)}`),
       toEqual: (x) => check(equal(value, x), `to equal ${show(x)}`),
+      toMatchObject: (want) => {
+        wanted(want);
+        check(matches(want, value), `to match object ${show(want)}`);
+      },
       toContain: (x) => check(typeof value === "string" ? value.includes(x) : [...value].some((v) => equal(v, x)), `to contain ${show(x)}`),
       toMatch: (p) => check(p instanceof RegExp ? p.test(value) : String(value).includes(p), `to match ${show(String(p))}`),
       toHaveLength: (n) => check(value?.length === n, `to have length ${n}`),
@@ -89,7 +159,7 @@
           thrown = true;
           message = String(e?.message ?? e);
         }
-        check(thrown && matches(message, pattern), `to throw${pattern == null ? "" : " " + show(String(pattern))}`);
+        check(thrown && matched(message, pattern), `to throw${pattern == null ? "" : " " + show(String(pattern))}`);
       },
     };
   };

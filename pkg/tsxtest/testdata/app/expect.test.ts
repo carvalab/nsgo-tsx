@@ -12,6 +12,16 @@ function thrown(f: () => void): string {
   throw new Error(`${f} threw nothing`);
 }
 
+/** What f rejects with, its message; fails when it rejects nothing. */
+async function failed(f: Promise<unknown>): Promise<string> {
+  try {
+    await f;
+  } catch (e) {
+    return (e as Error).message;
+  }
+  throw new Error(`${f} rejected nothing`);
+}
+
 test("toBeNull, toBeUndefined and toBeDefined tell null, undefined and a value apart", () => {
   expect(null).toBeNull();
   expect(undefined).not.toBeNull();
@@ -23,4 +33,48 @@ test("toBeNull, toBeUndefined and toBeDefined tell null, undefined and a value a
   expect(thrown(() => expect(undefined).toBeNull())).toBe("expected undefined to be null");
   expect(thrown(() => expect(null).toBeUndefined())).toBe("expected null to be undefined");
   expect(thrown(() => expect(null).not.toBeDefined())).toBe("expected null not to be defined");
+});
+
+test("toMatchObject checks the object's keys deep, and arrays element by element", () => {
+  const song = { id: "x", name: "La 2x4", tags: ["tango"], album: { title: "A", year: "2001" } };
+  // The object may hold more keys than the expected one; an array matches element by element, all of them.
+  expect(song).toMatchObject({ id: "x", tags: ["tango"], album: { year: "2001" } });
+  expect({ songs: [song] }).toMatchObject({ songs: [{ name: "La 2x4" }] });
+  expect(song).not.toMatchObject({ id: "y" });
+  expect({ id: "x" }).not.toMatchObject({ tags: [] });
+  expect({ tags: ["tango"] }).not.toMatchObject({ tags: [] });
+});
+
+test("toMatchObject takes a key the object has as undefined, and a Date, a Map, a Set and an Error by class", () => {
+  expect({ a: undefined }).toMatchObject({ a: undefined });
+  expect({}).not.toMatchObject({ a: undefined });
+  const when = new Date(5);
+  expect({ when, tags: new Set(["x"]), ids: new Map([["a", 1]]) })
+    .toMatchObject({ when: new Date(5), tags: new Set(["x"]), ids: new Map([["a", 1]]) });
+  // Another time of the same day, or its string, is not the Date.
+  expect({ when }).not.toMatchObject({ when: new Date(6) });
+  expect({ when }).not.toMatchObject({ when: "1970-01-01T00:00:00.005Z" });
+  expect({ tags: new Set(["x"]) }).not.toMatchObject({ tags: ["x"] });
+  // An error's name is its own, as an error's is.
+  expect(new TypeError("x")).toMatchObject({ name: "TypeError", message: "x" });
+  expect(1).not.toMatchObject({ a: 1 });
+  // The message is NSH's, and so is the refusal of an expected value that is not an object.
+  expect(thrown(() => expect({ a: 1 }).toMatchObject({ a: 2 }))).toBe('expected {"a":1} to match object {"a":2}');
+  expect(thrown(() => expect({ a: 1 }).toMatchObject("a")))
+    .toBe('`toMatchObject` takes an object of the properties to match, not "a"');
+});
+
+test("rejects.toMatchObject and resolves.toMatchObject check what the promise gave", async () => {
+  const refused = () => Promise.reject(Object.assign(new Error("no route"), { code: "ERR" }));
+  await expect(refused()).rejects.toMatchObject({ name: "Error", message: "no route", code: "ERR" });
+  await expect(Promise.resolve({ id: 1, extra: true })).resolves.toMatchObject({ id: 1 });
+  await expect(Promise.resolve({ id: 1 })).resolves.not.toMatchObject({ id: 2 });
+  expect(await failed(expect(refused()).rejects.toMatchObject({ code: "other" }))).toBe(
+    'expected the promise to reject with a value matching {"code":"other"}; it rejected with Error("no route")');
+  expect(await failed(expect(Promise.resolve(1)).rejects.toMatchObject({ id: 1 }))).toBe(
+    'expected the promise to reject with a value matching {"id":1}; it resolved');
+  expect(await failed(expect(Promise.resolve({ id: 1 })).resolves.toMatchObject({ id: 2 })))
+    .toBe('expected {"id":1} to match object {"id":2}');
+  expect(await failed(expect(refused()).resolves.toMatchObject({ id: 1 })))
+    .toBe('expected the promise to resolve; it rejected with Error("no route")');
 });

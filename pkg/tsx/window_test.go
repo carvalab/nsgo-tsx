@@ -13,17 +13,17 @@ import (
 )
 
 func init() {
-	tsx.Register("app/window", map[string]core.Node{"WindowHost": windowHost{}})
+	tsx.Register("app/window", map[string]core.Node{"WindowHost": titledWindowHost{}})
 }
 
-// windowHost opens a window showing the content the TSX gives it: the
+// titledWindowHost opens a window showing the content the TSX gives it: the
 // app's own scope opens it, so the window's content is the same runtime's.
-type windowHost struct {
+type titledWindowHost struct {
 	Title   string
 	Content func() core.Node
 }
 
-func (h windowHost) Render(cx *core.Scope) core.Node {
+func (h titledWindowHost) Render(cx *core.Scope) core.Node {
 	title, content := h.Title, h.Content
 	// Opened after the render, as a click would open it.
 	cx.Post(func() {

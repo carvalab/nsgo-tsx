@@ -172,6 +172,9 @@ func start(t *testing.T, fsys fs.FS, file string) *runner {
 	r := &runner{vm: js.New(), fsys: fsys, dir: path.Dir(file), t: t, notify: make(chan struct{}, 1)}
 	t.Cleanup(r.vm.Close)
 	r.vm.SetFieldNameMapper(js.UncapFieldNameMapper())
+	if err := installWeb(r.vm); err != nil {
+		t.Fatal(err)
+	}
 	install, err := r.vm.RunString(testSource)
 	if err != nil {
 		t.Fatal(err)

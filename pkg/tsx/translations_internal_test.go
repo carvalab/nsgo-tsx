@@ -86,3 +86,17 @@ func TestCatalogOfAnAppWithoutEnglish(t *testing.T) {
 		t.Error("an app without text has no catalog")
 	}
 }
+
+func TestNormalizeTranslations(t *testing.T) {
+	norm := normalizeTranslations(Translations{
+		"zh_Hant": {"hello": "妳好"},
+		"  ":      {"bad": "skip"},
+		"pt_BR":   {"hi": "Oi"},
+	})
+	if got := translate(norm, "zh_Hant", "hello", nil); got != "妳好" {
+		t.Errorf("zh_Hant lookup = %q, want 妳好", got)
+	}
+	if langs := languages(norm); !slices.Equal(langs, []string{"pt-BR", "zh-Hant"}) {
+		t.Errorf("normalized languages = %v, want [pt-BR zh-Hant]", langs)
+	}
+}

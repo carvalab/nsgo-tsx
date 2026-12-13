@@ -43,10 +43,16 @@ func app(fsys fs.FS, entry string) (func(cx *core.Scope) core.Node, error) {
 	if err != nil {
 		return nil, err
 	}
+	var start func(cx *core.Scope) core.Node
 	if urls, ok := chunks[path.Clean(entry)]; ok {
-		return tsx.WithTranslations(tsx.SplitApp(entry, code, func(key string) (string, error) { return fetchChunk(urls[key]) }), catalogs), nil
+		start = tsx.SplitApp(entry, code, func(key string) (string, error) { return fetchChunk(urls[key]) })
+	} else {
+		start = func(cx *core.Scope) core.Node { return run(cx, entry, code) }
 	}
-	return tsx.WithTranslations(func(cx *core.Scope) core.Node { return run(cx, entry, code) }, catalogs), nil
+	if len(catalogs) > 0 {
+		return tsx.WithTranslations(start, catalogs), nil
+	}
+	return start, nil
 }
 
 // bundles are the bundles compiled ahead, by entry.

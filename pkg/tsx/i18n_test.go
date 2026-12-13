@@ -6,12 +6,14 @@ import (
 
 	"github.com/nsgo-dev/nsgo-tsx/pkg/compiler"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/i18n"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
 // files starts an app whose sources, locales/ files and all are in files.
 func files(t *testing.T, files map[string]string, opts ...nsgotest.Option) *nsgotest.App {
 	t.Helper()
+	t.Cleanup(func() { i18n.SetApp(nil) })
 	fsys := fstest.MapFS{}
 	for name, data := range files {
 		fsys[name] = &fstest.MapFile{Data: []byte(data)}
@@ -45,5 +47,21 @@ mount(() => <View>
 	app.Press("id:none")
 	if got, want := app.Find("id:out").Text, "zh-Hant | 妳好 | 檔案 | Hello, Jason!"; got != want {
 		t.Errorf("after setLocale(null): %q, want %q", got, want)
+	}
+}
+
+// TestUnderscoreLocalesAndNumericKeys checks that locale filenames with
+// underscores normalize to BCP 47 hyphens and numeric YAML mapping keys flatten
+// as dotted keys.
+func TestUnderscoreLocalesAndNumericKeys(t *testing.T) {
+	app := files(t, map[string]string{
+		"App.tsx": `import { mount, Text } from "nsgo";
+import { availableLocales, language, t } from "nsgo/i18n";
+mount(() => <Text testID="out">{[language(), t("hello"), t("errors.404"), availableLocales().join(",")].join(" | ")}</Text>);`,
+		"locales/en.yml":      "hello: Hello\nerrors:\n  404: Not found\n",
+		"locales/zh_Hant.yml": "hello: 妳好\n",
+	}, nsgotest.Environment(core.Environment{Locale: "zh-TW"}))
+	if got, want := app.Find("id:out").Text, "zh-Hant | 妳好 | Not found | en,zh-Hant"; got != want {
+		t.Errorf("underscore locale & numeric YAML key: %q, want %q", got, want)
 	}
 }

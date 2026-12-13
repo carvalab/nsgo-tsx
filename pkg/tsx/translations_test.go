@@ -6,6 +6,7 @@ import (
 	"testing/fstest"
 
 	"github.com/nsgo-dev/nsgo-tsx/pkg/compiler"
+	"github.com/nsgo-dev/nsgo-tsx/pkg/nsgopkg"
 	"github.com/nsgo-dev/nsgo-tsx/pkg/tsx"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/i18n"
@@ -54,22 +55,90 @@ mount(() => <View>
 	}
 }
 
-// TestAddTranslationsFollowsTheLanguage checks that language() follows the
-// language addTranslations adds where it is the one the locale suits.
+// TestAddTranslationsFollowsTheLanguage checks that language() reacts on its
+// own when addTranslations adds a language that suits the locale, without
+// needing t() in the same reactive read.
 func TestAddTranslationsFollowsTheLanguage(t *testing.T) {
 	app := withText(t, `import { mount, Text, View } from "nsgo";
 import { addTranslations, language, t } from "nsgo/i18n";
 mount(() => <View>
-	<Text testID="out">{[language(), t("hello")].join(" | ")}</Text>
+	<Text testID="lang">{language()}</Text>
+	<Text testID="out">{t("hello")}</Text>
 	<Text testID="de" onPress={() => addTranslations({ de: { hello: "Hallo" } })}>de</Text>
 </View>);`, tsx.Translations{"en": {"hello": "Hello"}, "fr": {"hello": "Bonjour"}},
 		nsgotest.Environment(core.Environment{Locale: "de-DE"}))
-	if got, want := app.Find("id:out").Text, "en | Hello"; got != want {
-		t.Fatalf("before addTranslations: %q, want %q", got, want)
+	if got, want := app.Find("id:lang").Text, "en"; got != want {
+		t.Fatalf("language before addTranslations: %q, want %q", got, want)
+	}
+	if got, want := app.Find("id:out").Text, "Hello"; got != want {
+		t.Fatalf("text before addTranslations: %q, want %q", got, want)
 	}
 	app.Press("id:de")
-	if got, want := app.Find("id:out").Text, "de | Hallo"; got != want {
-		t.Errorf("after addTranslations: %q, want %q", got, want)
+	if got, want := app.Find("id:lang").Text, "de"; got != want {
+		t.Errorf("language after addTranslations: %q, want %q", got, want)
+	}
+	if got, want := app.Find("id:out").Text, "Hallo"; got != want {
+		t.Errorf("text after addTranslations: %q, want %q", got, want)
+	}
+}
+
+// TestTranslationsEdgeCasesAndPrototypeSafety checks prototype-key safety,
+// invalid addTranslations inputs, underscore locale normalization, and
+// non-string interpolation values.
+func TestTranslationsEdgeCasesAndPrototypeSafety(t *testing.T) {
+	app := withText(t, `import { mount, Text, View } from "nsgo";
+import { addTranslations, availableLocales, t } from "nsgo/i18n";
+const inherited = Object.create({ name: "leaked" });
+mount(() => <View>
+	<Text testID="proto">{[
+		t("toString"),
+		t("constructor"),
+		t("__proto__"),
+		t("greet", inherited),
+		t("greet", { name: 0 }),
+		t("protoArg", { toString: "safe", constructor: "ok" }),
+		t("zhKey", { locale: "zh_CN" }),
+		availableLocales().join(","),
+	].join(" | ")}</Text>
+	<Text testID="bad" onPress={() => {
+		addTranslations(null as any);
+		addTranslations({ "": { hello: "bad" }, badNull: null as any, badStr: "nope" as any, pt_BR: { hi: "Oi" } });
+	}}>bad</Text>
+</View>);`, tsx.Translations{
+		"en":    {"greet": "Hello, %{name}!", "protoArg": "%{toString}-%{constructor}"},
+		"zh_CN": {"zhKey": "你好"},
+	}, nsgotest.Environment(core.Environment{Locale: "en-US"}))
+	if got, want := app.Find("id:proto").Text, "en.toString | en.constructor | en.__proto__ | Hello, %{name}! | Hello, 0! | safe-ok | 你好 | en,zh-CN"; got != want {
+		t.Fatalf("initial: %q, want %q", got, want)
+	}
+	app.Press("id:bad")
+	if got, want := app.Find("id:proto").Text, "en.toString | en.constructor | en.__proto__ | Hello, %{name}! | Hello, 0! | safe-ok | 你好 | en,pt-BR,zh-CN"; got != want {
+		t.Errorf("after bad addTranslations: %q, want %q", got, want)
+	}
+}
+
+// TestTranslationsSandboxGating checks that nsgo/i18n is withheld from
+// sandboxes by default unless Sandbox.Modules names it.
+func TestTranslationsSandboxGating(t *testing.T) {
+	const src = `import { mount, Text } from "nsgo";
+import { t } from "nsgo/i18n";
+mount(() => <Text testID="out">{t("hello")}</Text>);`
+	p := verified(t, src, nsgopkg.Capabilities{})
+	var caught string
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return core.Catch{
+			Try: func(cx *core.Scope) core.Node {
+				return tsx.View{Package: p, WebUnisolated: true}.Render(cx)
+			},
+			Fallback: func(_ *core.Scope, err error, _ func()) core.Node {
+				caught = strings.TrimSpace(err.Error())
+				return core.Text{Content: "caught"}
+			},
+		}
+	})
+	app.Find("text:caught")
+	if !strings.Contains(caught, `module "nsgo/i18n" is not given to this sandbox`) {
+		t.Fatalf("unexpected sandbox error: %q", caught)
 	}
 }
 

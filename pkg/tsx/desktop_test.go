@@ -1,10 +1,12 @@
 package tsx_test
 
 import (
+	"strings"
 	"testing"
 	"testing/fstest"
 
 	"github.com/nsgo-dev/nsgo-tsx/pkg/compiler"
+	"github.com/nsgo-dev/nsgo-tsx/pkg/nsgopkg"
 	"github.com/nsgo-dev/nsgo-tsx/pkg/tsx"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/desktop"
@@ -224,6 +226,9 @@ mount(App);`, 0},
 // follows that window's title bar area. currentWindow() and titleBar stay the
 // app's window there.
 func TestTitleBarInASecondWindowFollowsThatWindow(t *testing.T) {
+	if nsgotest.Target() != "" {
+		t.Skip("a second window runs headless only")
+	}
 	app := runApp(t, `import { mount, Text, View } from "nsgo";
 import { WindowHost } from "app/windows";
 import { currentWindow, titleBar, Window } from "nsgo/desktop";
@@ -265,5 +270,136 @@ mount(() => <TitleBar testID="bar" style={{ minHeight: 52 }}><Text>T</Text></Tit
 		nsgotest.Environment(core.Environment{OS: core.OSLinux, Idiom: core.IdiomDesktop, TitleBar: core.Edges{Top: 28}}))
 	if h := app.Find("id:bar").Frame.Size.Height; h != 52 {
 		t.Errorf("the bar is %v points tall, want the app's minHeight 52", h)
+	}
+}
+
+// Primary click opens the tray menu when onClick is absent, both initially and
+// after a later Tray.set drops onClick.
+func TestTrayPrimaryClickOpensMenuWithoutOnClick(t *testing.T) {
+	if nsgotest.Target() != "" {
+		t.Skip("a tray icon needs a window, which only the headless host opens here")
+	}
+	app := runApp(t, `import { mount, signal, Text, View } from "nsgo";
+import { Tray } from "nsgo/desktop";
+const bell = '<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg"><circle cx="8" cy="8" r="6"/></svg>';
+function App() {
+	const picked = signal("none");
+	const menu = [{ label: "Open", onSelect: () => picked.set("menu") }];
+	Tray.set({ icon: bell, menu });
+	return <View testID="root" style={{ flex: 1 }}>
+		<Text testID="picked">{picked}</Text>
+		<View testID="withClick" style={{ height: 40 }} onPress={() => Tray.set({ icon: bell, menu, onClick: () => picked.set("click") })} />
+		<View testID="menuOnly" style={{ height: 40 }} onPress={() => Tray.set({ icon: bell, menu })} />
+	</View>;
+}
+mount(App);`, desktopLinux)
+
+	app.ClickTrayIndex(0, core.MouseButtonLeft)
+	app.ChoosePopup("Open")
+	if got := app.Find("id:picked").Text; got != "menu" {
+		t.Fatalf("primary click without onClick left %q, want menu", got)
+	}
+	app.Press("id:withClick")
+	app.ClickTrayIndex(0, core.MouseButtonLeft)
+	if got := app.Find("id:picked").Text; got != "click" {
+		t.Fatalf("primary click after adding onClick left %q, want click", got)
+	}
+	app.Press("id:menuOnly")
+	app.ClickTrayIndex(0, core.MouseButtonLeft)
+	app.ChoosePopup("Open")
+	if got := app.Find("id:picked").Text; got != "menu" {
+		t.Fatalf("primary click after dropping onClick left %q, want menu", got)
+	}
+}
+
+// Updating Tray.set's icon updates the tray's view live without recreating the tray.
+func TestTrayIconViewUpdatesLive(t *testing.T) {
+	if nsgotest.Target() != "" {
+		t.Skip("a tray icon needs a window, which only the headless host opens here")
+	}
+	app := runApp(t, `import { mount, View } from "nsgo";
+import { Tray } from "nsgo/desktop";
+const bell = '<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg"><circle cx="8" cy="8" r="6"/></svg>';
+function App() {
+	Tray.set({ icon: bell, tooltip: "SVG" });
+	return <View testID="root" style={{ flex: 1 }}>
+		<View testID="swap" style={{ height: 40 }} onPress={() => Tray.set({ icon: "https://example.com/icon.png", tooltip: "Image" })} />
+	</View>;
+}
+mount(App);`, desktopLinux)
+
+	tr := app.Tray("index:0")
+	if tr.Surface == nil {
+		t.Fatal("tray has no surface")
+	}
+	firstID := tr.ID
+	before := tr.Surface.Dump()
+	if !strings.Contains(before, "canvas") || strings.Contains(before, "image") {
+		t.Fatalf("initial SVG tray surface dump = %q, want canvas without image", before)
+	}
+	app.Press("id:swap")
+	tr = app.Tray("index:0")
+	if tr.ID != firstID {
+		t.Errorf("tray was recreated (id %d -> %d) on icon-only update", firstID, tr.ID)
+	}
+	after := tr.Surface.Dump()
+	if !strings.Contains(after, "image") || strings.Contains(after, "canvas") {
+		t.Fatalf("updated image tray surface dump = %q, want image without canvas", after)
+	}
+}
+
+// <TitleBar> keeps class min-height when no system title bar area is active,
+// and updates class reactively without remounting its children.
+func TestTitleBarClassMinHeightAndReactiveClass(t *testing.T) {
+	app := run(t, `import { mount, signal, Text, View } from "nsgo";
+import { TitleBar } from "nsgo/base";
+let mounts = 0;
+function Child() {
+	mounts++;
+	return <Text testID="mounts">{() => String(mounts)}</Text>;
+}
+function App() {
+	const active = signal(false);
+	return <View style={{ flex: 1 }}>
+		<TitleBar testID="bar" class="min-h-12" classList={{ "bg-black": active() }}>
+			<Child />
+		</TitleBar>
+		<View testID="toggle" style={{ height: 40 }} onPress={() => active.set(!active())} />
+	</View>;
+}
+mount(App);`, desktopLinux)
+
+	if h := app.Find("id:bar").Frame.Size.Height; h != 48 {
+		t.Errorf("bar height with class min-h-12 and zero titleBar area is %v, want 48", h)
+	}
+	app.Press("id:toggle")
+	if got := app.Find("id:mounts").Text; got != "1" {
+		t.Errorf("Child mounted %s times after reactive class change, want 1", got)
+	}
+	if bg := app.Find("id:bar").Style.Background; bg != core.RGB(0) {
+		t.Errorf("bar background after toggle is %#x, want black", bg)
+	}
+}
+
+// Tray, Application and Application.quit stay withheld from sandboxes unless
+// Sandbox.Modules names them.
+func TestDesktopSandboxWithholdsTrayAndApplication(t *testing.T) {
+	attempts := `
+	tray: async () => typeof (await import("nsgo/desktop")).Tray,
+	app: async () => typeof (await import("nsgo/desktop")).Application,
+	on: async () => { const a = (await import("nsgo/desktop")).Application; return a ? typeof a.on : "none"; },
+	quit: async () => { const a = (await import("nsgo/desktop")).Application; return a ? typeof a.quit : "none"; },
+	`
+	got := results(t, attempts, nsgopkg.Capabilities{}, tsx.Sandbox{Modules: []string{"nsgo/desktop.guide"}})
+	if got["tray"] != "undefined" || got["app"] != "undefined" {
+		t.Errorf("with guide only: %v", got)
+	}
+	got = results(t, attempts, nsgopkg.Capabilities{}, tsx.Sandbox{Modules: []string{"nsgo/desktop.Application"}})
+	if got["tray"] != "undefined" || got["on"] != "function" || got["quit"] != "undefined" {
+		t.Errorf("with Application only: %v", got)
+	}
+	got = results(t, attempts, nsgopkg.Capabilities{}, tsx.Sandbox{Modules: []string{"nsgo/desktop.Tray", "nsgo/desktop.Application", "nsgo/desktop.Application.quit"}})
+	if got["tray"] != "object" || got["on"] != "function" || got["quit"] != "function" {
+		t.Errorf("with all named: %v", got)
 	}
 }

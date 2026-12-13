@@ -18,14 +18,17 @@ func init() {
 // tray is Tray: the icon it added, and the options it last heard, which the
 // icon's drawing, its menu and its click read.
 type tray struct {
-	icon *core.Tray
-	opts *core.Signal[js.Value]
+	icon     *core.Tray
+	opts     *core.Signal[js.Value]
+	hasIcon  bool
+	hasClick bool
+	hasMenu  bool
 }
 
 // trayModule is Tray, an object of its functions.
 func (r *runtime) trayModule() js.Value {
 	o := r.vm.NewObject()
-	t := &tray{opts: core.NewSignalFunc[js.Value](r.cx, js.Undefined(), strictEquals)}
+	t := &tray{opts: core.NewSignalFunc[js.Value](r.cx, js.Undefined(), nil)}
 	_ = o.Set("set", r.function(func(call js.FunctionCall) js.Value {
 		t.set(r, arg(call, 0))
 		return js.Undefined()
@@ -37,39 +40,76 @@ func (r *runtime) trayModule() js.Value {
 // already, and takes it away when they are null.
 func (t *tray) set(r *runtime, options js.Value) {
 	if !defined(options) {
-		t.opts.Set(js.Undefined())
 		t.icon.Remove()
 		t.icon = nil
+		t.hasIcon, t.hasClick, t.hasMenu = false, false, false
+		t.opts.Set(js.Undefined())
 		return
 	}
-	t.opts.Set(options)
 	p := r.options(options)
-	if t.icon != nil {
+	hasIcon := defined(p.get("icon"))
+	hasClick := isFunction(p.get("onClick"))
+	hasMenu := defined(p.get("menu"))
+	t.opts.Set(options)
+	if t.icon != nil && t.hasIcon == hasIcon && t.hasClick == hasClick && t.hasMenu == hasMenu {
 		t.icon.SetTitle(p.str("title", ""))
 		t.icon.SetTooltip(p.str("tooltip", ""))
 		return
 	}
-	t.icon = desktop.NewTray(r.cx, desktop.TrayOptions{
+	if t.icon != nil {
+		t.icon.Remove()
+		t.icon = nil
+	}
+	trayOpts := desktop.TrayOptions{
 		Title:   p.str("title", ""),
 		Tooltip: p.str("tooltip", ""),
-		View:    func(*core.Scope) core.Node { return r.trayIcon(r.options(t.opts.Get())) },
-		OnClick: func() {
-			if h := r.options(t.opts.Get()).get("onClick"); isFunction(h) {
+	}
+	if hasIcon {
+		trayOpts.View = func(*core.Scope) core.Node {
+			return core.Dynamic(func(*core.Scope) core.Node {
+				return r.trayIcon(r.options(t.opts.Get()))
+			})
+		}
+	}
+	if hasClick {
+		trayOpts.OnClick = func() {
+			if h := r.options(t.opts.GetUntracked()).get("onClick"); isFunction(h) {
 				r.call(h)
 			}
-		},
-		Menu: func() []core.MenuItem { return r.menuItems(r.options(t.opts.Get()).get("menu")) },
-	})
+		}
+	}
+	if hasMenu {
+		trayOpts.Menu = func() []core.MenuItem {
+			return r.menuItems(r.options(t.opts.GetUntracked()).get("menu"))
+		}
+	}
+	t.icon = desktop.NewTray(r.cx, trayOpts)
+	if t.icon == nil {
+		t.hasIcon, t.hasClick, t.hasMenu = false, false, false
+		t.opts.Set(js.Undefined())
+		return
+	}
+	t.hasIcon, t.hasClick, t.hasMenu = hasIcon, hasClick, hasMenu
 }
 
 // trayIcon draws the icon the tray's options name: an image, or an SVG
 // document.
 func (r *runtime) trayIcon(p opts) core.Node {
 	icon := r.menuIcon(p.get("icon"))
-	if icon.SVG != nil {
-		return core.Icon{SVG: icon.SVG, Style: core.Style{Width: core.Pt(16), Height: core.Pt(16)}}
+	size := core.Style{Width: core.Pt(16), Height: core.Pt(16)}
+	var child core.Node
+	switch {
+	case icon.SVG != nil:
+		child = core.Icon{SVG: icon.SVG, Style: size}
+	case icon.Source.URI != "" || len(icon.Source.Data) > 0:
+		child = core.Image{Source: icon.Source, ResizeMode: core.Contain, Style: size}
+	default:
+		return nil
 	}
-	return core.Image{Source: icon.Source, ResizeMode: core.Contain}
+	return core.View{
+		Style:    core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
+		Children: []core.Node{child},
+	}
 }
 
 // applicationModule is Application: the app's events and its end.
@@ -123,13 +163,14 @@ func (r *runtime) displayValue(d core.DisplayInfo) *js.Object {
 // them, as in a split whose bar starts past the traffic lights. It reads the
 // window it draws in.
 func titleBarFace(p *props) core.Node {
-	place := core.NewSignal(p.cx, core.Bounds{})
+	cx := p.cx
+	place := core.NewSignal(cx, core.Bounds{})
 	return core.View{
-		Class:    p.class(),
-		Children: p.children(),
-		TestID:   p.str("testID"),
-		Ref:      p.n.ref,
-		Desktop:  core.DesktopViewProps{WindowDrag: core.WindowDragOn},
+		ClassFunc: p.classFunc(),
+		Children:  p.children(),
+		TestID:    p.str("testID"),
+		Ref:       p.n.ref,
+		Desktop:   core.DesktopViewProps{WindowDrag: core.WindowDragOn},
 		OnLayout: func(core.Bounds) {
 			// Where the bar is in the window, which its frame in its parent
 			// does not say.
@@ -138,13 +179,13 @@ func titleBarFace(p *props) core.Node {
 			}
 		},
 		StyleFunc: func() core.Style {
-			s := p.style()
-			s.Direction, s.AlignItems, s.FlexShrink = core.Row, core.AlignCenter, core.NoShrink
-			area := desktop.TitleBar(p.cx)
-			if s.MinHeight == (core.Length{}) {
-				s.MinHeight = core.Pt(area.Top)
+			area := desktop.TitleBar(cx)
+			base := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, FlexShrink: core.NoShrink}
+			if area.Top > 0 {
+				base.MinHeight = core.Pt(area.Top)
 			}
-			left, right := titleBarInsets(area, place.Get(), p.cx.Env().Window().Width)
+			s := base.Merge(p.style())
+			left, right := titleBarInsets(area, place.Get(), cx.Env().Window().Width)
 			if left > 0 || right > 0 {
 				// The window controls sit at the window's physical edges.
 				s.PhysicalEdges.Padding |= core.SidesHorizontal

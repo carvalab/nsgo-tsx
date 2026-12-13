@@ -45,7 +45,7 @@ func TestWebIsolationOpaqueOriginAndSecurityBoundaries(t *testing.T) {
 
 	beforeFrames := sandboxedIframeCount()
 
-	const probeSource = `import { mount, signal, Text, Clipboard, Storage, host } from "nsgo";
+	const probeSource = `import { mount, signal, Text, Clipboard, Storage, host, shadersAvailable } from "nsgo";
 
 function probeSecurity() {
 	const r = {};
@@ -123,6 +123,8 @@ export async function audit() {
 	}
 	await Storage.setItem("k", "v1");
 	r.storageVal = await Storage.getItem("k");
+	r.shadersAvailableType = typeof shadersAvailable();
+	r.shadersAvailable = shadersAvailable();
 	return r;
 }
 
@@ -190,6 +192,11 @@ mount(() => (
 		}
 		if m["storageVal"] != "v1" {
 			t.Errorf("%s: storageVal = %v, want v1", label, m["storageVal"])
+		}
+		_, wgslErr := core.CompileWGSL("fn shade(uv: vec2f) -> vec4f { return vec4f(uv, 0, 1); }")
+		wantShaders := wgslErr == nil
+		if m["shadersAvailableType"] != "boolean" || m["shadersAvailable"] != wantShaders {
+			t.Errorf("%s: shadersAvailable() = (%v, %v), want (boolean, %v)", label, m["shadersAvailableType"], m["shadersAvailable"], wantShaders)
 		}
 	}
 

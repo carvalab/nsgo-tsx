@@ -1800,6 +1800,7 @@
       case "increaseContrast":
       case "lifecycle":
       case "screenReaderEnabled":
+      case "shadersAvailable":
       case "safeArea":
       case "keyboardFrame":
         return getEnvAccessor(name, envSnapshot[name]);

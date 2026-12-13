@@ -249,7 +249,7 @@ func (p *props) transitionShader() *core.TransitionShader {
 	if prog == nil {
 		return nil
 	}
-	ts := &core.TransitionShader{Program: prog, Uniforms: p.r.uniforms(prog, o.Get("uniforms"))}
+	ts := &core.TransitionShader{Program: prog, Uniforms: p.r.uniforms(prog, o.Get("uniforms")), OnError: p.r.shaderError}
 	if d := o.Get("duration"); defined(d) {
 		ts.Duration = time.Duration(d.ToFloat() * float64(time.Millisecond))
 	}

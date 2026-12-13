@@ -41,11 +41,15 @@ func TestShadersAvailableTurnsOffForGood(t *testing.T) {
 			t.Fatalf("an unrelated error changed shadersAvailable() to %v in %d runs", got, runs)
 		}
 		r.shaderError(core.Unavailable("no GPU"))
-		if got := read(); got || runs != 2 {
+		wantRuns := 2
+		if !compilesShaders() {
+			wantRuns = 1
+		}
+		if got := read(); got || runs != wantRuns {
 			t.Fatalf("a shader that cannot open the GPU left shadersAvailable() %v, %d runs", got, runs)
 		}
 		// For good: a later read keeps it false and re-runs nothing.
-		if got := read(); got || runs != 2 {
+		if got := read(); got || runs != wantRuns {
 			t.Fatalf("shadersAvailable() is %v in %d runs after the GPU went away", got, runs)
 		}
 		return core.View{}
@@ -77,6 +81,21 @@ func TestShaderFacesHearTheirErrors(t *testing.T) {
 				}
 			})
 		}
+		t.Run("TransitionShader", func(t *testing.T) {
+			r := newRuntime(cx.Child())
+			n := r.newFaceNode("Dialog", dialogFace, nil)
+			spec := r.vm.NewObject()
+			_ = spec.Set("source", "fn shade(uv: vec2f) -> vec4f { return vec4f(uv, 0, 1); }")
+			n.signal("transitionShader").Set(spec)
+			ts := n.props.transitionShader()
+			if ts == nil || ts.OnError == nil {
+				t.Fatalf("TransitionShader hands the runtime no shader error: %+v", ts)
+			}
+			ts.OnError(core.Unavailable("no GPU"))
+			if av := r.vm.ToObject(r.require("nsgo")).Get("shadersAvailable"); r.call(av).ToBoolean() {
+				t.Errorf("TransitionShader: a shader that cannot open the GPU left shadersAvailable() true")
+			}
+		})
 		return core.View{}
 	})
 }

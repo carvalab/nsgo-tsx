@@ -45,8 +45,10 @@ func readTranslations(fsys fs.FS, dir string) (tsx.Translations, error) {
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", path.Join(dir, name), err)
 		}
-		lang := strings.TrimSuffix(name, path.Ext(name))
-		catalogs[lang] = map[string]string{}
+		lang := strings.ReplaceAll(strings.TrimSuffix(name, path.Ext(name)), "_", "-")
+		if catalogs[lang] == nil {
+			catalogs[lang] = map[string]string{}
+		}
 		flatten("", texts, catalogs[lang])
 	}
 	return catalogs, nil
@@ -62,6 +64,12 @@ func flatten(prefix string, texts map[string]any, out map[string]string) {
 		switch v := value.(type) {
 		case map[string]any:
 			flatten(key, v, out)
+		case map[any]any:
+			nested := make(map[string]any, len(v))
+			for nk, nv := range v {
+				nested[fmt.Sprint(nk)] = nv
+			}
+			flatten(key, nested, out)
 		case nil:
 			out[key] = ""
 		case string:

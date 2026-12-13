@@ -20,6 +20,44 @@ import (
 // Translations is an app's text: keys and their text by language.
 type Translations map[string]map[string]string
 
+// translationState pairs an app's text with the catalog of its languages so
+// addTranslations updates both atomically and language() tracks changes.
+type translationState struct {
+	texts   Translations
+	catalog *i18n.Catalog
+}
+
+func newTranslationState(t Translations) translationState {
+	t = normalizeTranslations(t)
+	return translationState{texts: t, catalog: catalogOf(t)}
+}
+
+func normalizeLocale(tag string) string {
+	return strings.ReplaceAll(strings.TrimSpace(tag), "_", "-")
+}
+
+func normalizeTranslations(src Translations) Translations {
+	if len(src) == 0 {
+		return nil
+	}
+	out := make(Translations, len(src))
+	for rawLang, texts := range src {
+		lang := normalizeLocale(rawLang)
+		if lang == "" {
+			continue
+		}
+		if existing := out[lang]; existing != nil {
+			maps.Copy(existing, texts)
+		} else {
+			out[lang] = maps.Clone(texts)
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
 // languages returns the languages, sorted, empty for an app without text.
 func languages(t Translations) []string {
 	langs := slices.Sorted(maps.Keys(t))
@@ -44,9 +82,12 @@ func translate(t Translations, locale, key string, args map[string]string) strin
 // fallbacks returns locale, then each of its CLDR parents (i18n.Parent), then
 // English.
 func fallbacks(locale string) []string {
-	locale = strings.ReplaceAll(locale, "_", "-")
+	locale = normalizeLocale(locale)
 	tags := []string{}
 	for tag := locale; tag != ""; tag = i18n.Parent(tag) {
+		if slices.Contains(tags, tag) {
+			break
+		}
 		tags = append(tags, tag)
 	}
 	if !slices.Contains(tags, "en") {
@@ -80,6 +121,7 @@ var catalogsKey = core.NewKey[Translations]("tsx.catalogs", nil)
 // suits the locale best. compiler.App passes the app's locales/ files. Call it
 // as the program initializes, as NSGo sets the language its own text shows.
 func WithTranslations(app func(cx *core.Scope) core.Node, catalogs Translations) func(cx *core.Scope) core.Node {
+	catalogs = normalizeTranslations(catalogs)
 	setCatalog(catalogs)
 	return func(cx *core.Scope) core.Node {
 		if len(catalogs) > 0 {
@@ -134,18 +176,21 @@ func translationExports() []export {
 			return r.vm.ToValue(languages(r.translations()))
 		}),
 		fn("addTranslations", func(r *runtime, call js.FunctionCall) js.Value {
-			next := maps.Clone(r.translations())
+			added := catalogsOf(arg(call, 0))
+			if len(added) == 0 {
+				return js.Undefined()
+			}
+			next := maps.Clone(r.text.GetUntracked().texts)
 			if next == nil {
 				next = Translations{}
 			}
-			for lang, texts := range catalogsOf(arg(call, 0)) {
+			for lang, texts := range added {
 				merged := map[string]string{}
 				maps.Copy(merged, next[lang])
 				maps.Copy(merged, texts)
 				next[lang] = merged
 			}
-			r.text.Set(next)
-			r.catalog = catalogOf(next)
+			r.text.Set(translationState{texts: next, catalog: catalogOf(next)})
 			return js.Undefined()
 		}),
 		fn("language", func(r *runtime, _ js.FunctionCall) js.Value {
@@ -156,15 +201,16 @@ func translationExports() []export {
 
 // translations is the app's text, read so that what reads it follows
 // addTranslations.
-func (r *runtime) translations() Translations { return r.text.Get() }
+func (r *runtime) translations() Translations { return r.text.Get().texts }
 
 // shown is the language the app shows: of its text's languages, the one that
 // suits its locale best, else NSGo's (i18n.Language, English without one). The
-// catalog is the app's own, and reads the locale, so setLocale and
-// addTranslations change the language, which i18n.Language's memo does not.
+// catalog is the app's own, and reads both the translations signal and the
+// locale, so setLocale and addTranslations change the language, which
+// i18n.Language's memo does not.
 func (r *runtime) shown() string {
-	if r.catalog != nil {
-		return r.catalog.Match(r.cx.Env().Locale())
+	if c := r.text.Get().catalog; c != nil {
+		return c.Match(r.cx.Env().Locale())
 	}
 	return i18n.Language(r.cx)
 }
@@ -172,7 +218,7 @@ func (r *runtime) shown() string {
 // tOptions reads t's options: its locale, and the text of each other key.
 func tOptions(v js.Value) (string, map[string]string) {
 	texts := textsOf(v)
-	locale := texts["locale"]
+	locale := strings.TrimSpace(texts["locale"])
 	delete(texts, "locale")
 	return locale, texts
 }
@@ -184,8 +230,20 @@ func catalogsOf(v js.Value) Translations {
 		return nil
 	}
 	catalogs := Translations{}
-	for _, lang := range o.Keys() {
-		catalogs[lang] = textsOf(o.Get(lang))
+	for _, rawLang := range o.Keys() {
+		lang := normalizeLocale(rawLang)
+		if lang == "" {
+			continue
+		}
+		texts := textsOf(o.Get(rawLang))
+		if texts == nil {
+			continue
+		}
+		if existing := catalogs[lang]; existing != nil {
+			maps.Copy(existing, texts)
+		} else {
+			catalogs[lang] = texts
+		}
 	}
 	return catalogs
 }

@@ -26,6 +26,11 @@ func TestTestDeclarationsIncludeCameraPick(t *testing.T) {
 		"onUpdateCheck(handler: ((background: boolean) => UpdateCheckResult | null | undefined) | null): void;",
 		"updateChecks(): UpdateCheckRecord[];",
 		"restarts(): number;",
+		"readonly not: Rejection;",
+		"readonly not: Resolution;",
+		"readonly resolves: Resolution;",
+		"toMatchObject(expected: object): void;",
+		"toMatchObject(expected: object): Promise<void>;",
 	} {
 		if !strings.Contains(decl, want) {
 			t.Errorf("test.d.ts missing %q", want)

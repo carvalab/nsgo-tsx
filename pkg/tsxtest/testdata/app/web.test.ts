@@ -28,3 +28,18 @@ test("fetch fails, as a test app's request with no route", async () => {
   expect((failure as Error).message).toBe("nsgo/test: a test file's realm has no network: GET https://radio.com.ar/x");
   expect(await fetch("data:text/plain,hi").then(() => false, () => true)).toBe(true);
 });
+
+test("performance.now measures realm elapsed time and atob/btoa follow web.js", () => {
+  expect(performance.now()).toBeGreaterThanOrEqual(0);
+  expect(performance.now()).toBeLessThan(60000);
+  expect(performance.timeOrigin).toBeGreaterThan(0);
+  expect(atob(btoa("hello"))).toBe("hello");
+  let err: unknown;
+  try {
+    btoa("€");
+  } catch (e) {
+    err = e;
+  }
+  expect(err instanceof DOMException).toBe(true);
+  expect((err as DOMException).name).toBe("InvalidCharacterError");
+});

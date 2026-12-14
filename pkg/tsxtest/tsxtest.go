@@ -9,7 +9,6 @@ import (
 	"bytes"
 	"context"
 	_ "embed"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -206,24 +205,6 @@ func start(t *testing.T, fsys fs.FS, file string) *runner {
 		})
 	}
 	_ = r.vm.Set("console", console)
-	// The web's base64 functions, which tests write fixtures with.
-	_ = r.vm.Set("atob", func(s string) string {
-		b, err := base64.RawStdEncoding.DecodeString(strings.TrimRight(strings.Join(strings.Fields(s), ""), "="))
-		if err != nil {
-			panic(r.vm.NewTypeError("atob: %v", err))
-		}
-		return latin1(b)
-	})
-	_ = r.vm.Set("btoa", func(s string) string {
-		b := make([]byte, 0, len(s))
-		for _, c := range s {
-			if c > 0xff {
-				panic(r.vm.NewTypeError("btoa: a character past Latin-1"))
-			}
-			b = append(b, byte(c))
-		}
-		return base64.StdEncoding.EncodeToString(b)
-	})
 	if _, err := r.vm.RunScript(file, code); err != nil {
 		t.Fatal(err)
 	}
@@ -272,15 +253,6 @@ func (r *runner) runTests(t *testing.T) {
 			}
 		})
 	}
-}
-
-// latin1 is b read as Latin-1, a character per byte, as atob gives it.
-func latin1(b []byte) string {
-	r := make([]rune, len(b))
-	for i, c := range b {
-		r[i] = rune(c)
-	}
-	return string(r)
 }
 
 // jsError is err as a JS Error, with the stack of the test's call.

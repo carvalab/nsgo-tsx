@@ -37,6 +37,11 @@ func (r *runtime) locale(v js.Value) language.Tag {
 }
 
 func (r *runtime) envLocale() string {
+	// A realm outside an app has no scope to read: it takes English, as a test app's realm does
+	// (nsh-testing/src/run.rs:824).
+	if r.cx == nil {
+		return "en-US"
+	}
 	var l string
 	r.cx.Untrack(func() { l = r.cx.Env().Locale() })
 	if l == "" {

@@ -130,3 +130,23 @@ test("toEqual and toMatchObject tell an error's name apart", () => {
   expect(new TypeError("x")).not.toEqual(new Error("x"));
   expect(new TypeError("x")).not.toMatchObject(new Error("x"));
 });
+
+test("toEqual and toMatchObject compare an error that holds itself", () => {
+  const a: any = new Error("x"), b: any = new Error("x");
+  a.self = a;
+  b.self = b;
+  expect(a).toEqual(b);
+  expect(a).toMatchObject(b);
+});
+
+test("toEqual compares an ArrayBuffer and a DataView by their bytes", () => {
+  expect(new Uint8Array([1, 2]).buffer).toEqual(new Uint8Array([1, 2]).buffer);
+  expect(new Uint8Array([1, 2]).buffer).not.toEqual(new Uint8Array([1, 3]).buffer);
+  expect(new DataView(new Uint8Array([1, 2]).buffer)).toEqual(new DataView(new Uint8Array([1, 2]).buffer));
+  expect(new DataView(new Uint8Array([1, 2]).buffer)).not.toEqual(new DataView(new Uint8Array([1, 3]).buffer));
+});
+
+test("a Set and a Map match as many entries as they have, a subset of them or not", () => {
+  expect({ s: new Set([1, 2]) }).not.toMatchObject({ s: new Set([1]) });
+  expect({ m: new Map([[1, 1], [2, 2]]) }).not.toMatchObject({ m: new Map([[1, 1]]) });
+});

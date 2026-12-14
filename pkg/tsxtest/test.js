@@ -78,7 +78,15 @@
     if (t === "Date") return Object.is(a.getTime(), b.getTime());
     if (t === "RegExp") return a.source === b.source && a.flags === b.flags;
     if (t === "Map" || t === "Set") return a.size === b.size && oneToOne([...a], [...b], same);
-    if (t === "Error") return a.name === b.name && a.message === b.message && equal({ ...a }, { ...b }, false, stack);
+    if (t === "Error") {
+      return a.name === b.name && a.message === b.message && equal({ ...a }, { ...b }, false, [...stack, [a, b]]);
+    }
+    // An ArrayBuffer and a DataView compare by their bytes (NSH's as_buffer, values.rs:167).
+    if (t === "ArrayBuffer" || t === "DataView") {
+      const bytes = (v) => new Uint8Array(t === "ArrayBuffer" ? v : v.buffer, v.byteOffset || 0, v.byteLength);
+      const [x, y] = [bytes(a), bytes(b)];
+      return x.length === y.length && x.every((byte, i) => byte === y[i]);
+    }
     if (t === "Array" || ArrayBuffer.isView(a)) {
       if (a.length !== b.length) return false;
       for (let i = 0; i < a.length; i++) {
@@ -89,6 +97,14 @@
     const ka = Object.keys(a), kb = Object.keys(b);
     if (subset) return ka.every((k) => k in b && same(a[k], b[k]));
     return ka.length === kb.length && ka.every((k) => Object.prototype.hasOwnProperty.call(b, k) && same(a[k], b[k]));
+  };
+  // settle awaits what expect was given, a promise or the function that returns one, and says whether it rejected.
+  const settle = async (p) => {
+    try {
+      return { ok: true, value: await (typeof p === "function" ? p() : p) };
+    } catch (error) {
+      return { ok: false, error };
+    }
   };
   // wanted fails unless want is what toMatchObject takes: an object (NSH's module.rs:3695).
   const wanted = (want) => {
@@ -111,10 +127,9 @@
             return expect(value, !negate).rejects;
           },
           async toThrow(pattern) {
-            try {
-              await (typeof value === "function" ? value() : value);
-            } catch (e) {
-              const msg = String(e?.message ?? e);
+            const { ok, error } = await settle(value);
+            if (!ok) {
+              const msg = String(error?.message ?? error);
               if (messageMatches(msg, pattern) !== negate) return;
               throw new Error(`expected a rejection ${negate ? "not " : ""}matching ${show(pattern)}, got ${show(msg)}`);
             }
@@ -122,16 +137,12 @@
           },
           async toMatchObject(want) {
             wanted(want);
-            let error, rejected = false;
-            try {
-              await (typeof value === "function" ? value() : value);
-            } catch (e) {
-              rejected = true;
-              error = e;
-            }
-            if (rejected && equal(want, error, true) !== negate) return;
-            const not = negate ? "not " : "";
-            throw new Error(`expected the promise ${not}to reject with a value matching ${show(want)}; it ${rejected ? "rejected with " + show(error) : "resolved"}`);
+            const { ok, error } = await settle(value);
+            // A promise that resolved rejects with nothing, under not too (NSH's Rejection::to_match_object,
+            // module.rs:3610-3620).
+            if (ok) throw new Error(`expected the promise ${negate ? "not " : ""}to reject with a value matching ${show(want)}; it resolved`);
+            if (equal(want, error, true) !== negate) return;
+            throw new Error(`expected the promise ${negate ? "not " : ""}to reject with a value matching ${show(want)}; it rejected with ${show(error)}`);
           },
         };
       },
@@ -142,12 +153,8 @@
           },
           async toMatchObject(want) {
             wanted(want);
-            let resolved;
-            try {
-              resolved = await (typeof value === "function" ? value() : value);
-            } catch (e) {
-              throw new Error(`expected the promise to resolve; it rejected with ${show(e)}`);
-            }
+            const { ok, value: resolved, error } = await settle(value);
+            if (!ok) throw new Error(`expected the promise to resolve; it rejected with ${show(error)}`);
             if (equal(want, resolved, true) !== negate) return;
             throw new Error(`expected ${show(resolved)} ${negate ? "not " : ""}to match object ${show(want)}`);
           },

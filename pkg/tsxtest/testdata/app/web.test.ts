@@ -51,3 +51,15 @@ test("Intl is there, as it is in the app", () => {
   expect((1234.5).toLocaleString("de-DE")).toBe("1.234,5");
   expect(new Intl.DateTimeFormat("en-US", { timeZone: "UTC" }).format(new Date(0))).toBe("1/1/1970, 12:00:00 AM");
 });
+
+test("Intl takes no locale, and reads the realm's own", () => {
+  expect(new Intl.NumberFormat().format(1234.5)).toBe("1,234.5");
+  expect((1.5).toLocaleString()).toBe("1.5");
+  expect(Intl.getCanonicalLocales("en-us")[0]).toBe("en-US");
+  expect(new Intl.PluralRules().select(2)).toBe("other");
+});
+
+test("a data: URL that is not one says so", async () => {
+  const failure = await fetch("data:no-comma").then((r) => r.status, (e: Error) => e.message);
+  expect(failure).toBe("nsgo/test: fetch: invalid data: URL");
+});

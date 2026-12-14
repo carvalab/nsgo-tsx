@@ -695,8 +695,8 @@ func (r *runtime) inputProp(p *core.Input, name string, v js.Value) bool {
 		if isFunction(v) {
 			p.OnCaretMove = func(c core.CaretEvent) {
 				e := r.vm.NewObject()
-				_ = e.Set("bounds", r.bounds(c.Bounds))
-				_ = e.Set("pageBounds", r.bounds(c.PageBounds))
+				_ = e.Set("bounds", r.bounds(c.Frame))
+				_ = e.Set("pageBounds", r.bounds(c.Page))
 				r.call(v, e)
 			}
 		}

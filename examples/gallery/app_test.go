@@ -284,12 +284,14 @@ func TestConversation(t *testing.T) {
 	app.Find("id:turn-running")
 	app.Find("id:conversation-panel")
 	has(t, app, "Rendering a long list", "The model is overloaded right now (error 529).", "You stopped this reply.", "trip-notes.pdf")
-	app.Press("label:Stop")
+	// An attachment waiting to send shows Send, which interrupts the run and
+	// clears the attachments; then Stop shows.
 	app.Type("label:Message", "Hello")
 	app.Press("label:Send")
 	if got := app.Find("label:Message").Text; got != "" {
 		t.Errorf("the composer kept %q after sending", got)
 	}
+	app.Press("label:Stop")
 	app.Press("id:conversation-model")
 	app.WaitFor("label:Vision", 5*time.Second)
 	app.Press("label:Vision")

@@ -198,6 +198,9 @@ func init() {
 	tsx.Optional[ui.ToastContent]("Duration")
 	tsx.Optional[ui.Command]("Inset")
 	tsx.Optional[uiflow.Node]("Width", "Height")
+	tsx.Optional[ui.SidebarItem]("LeadingWidth")
+	tsx.Optional[ui.ListRow]("LeadingWidth")
+	tsx.Optional[ui.Masonry]("MinColumnWidth", "Gap", "Padding")
 	tsx.Optional[uiflow.Edge]("Width")
 
 	openReason := tsx.Event("OnOpenChange", "open", "reason")
@@ -290,6 +293,7 @@ func registerMoreControls(module string, openReason tsx.Option) {
 		tsx.Flag("Horizontal", "axis", "horizontal", `"horizontal" | "vertical"`))...)
 	tsx.Register(module, map[string]core.Node{"Settings": Settings{}}, options(
 		tsx.Event("OnCategoryChange", "category"), tsx.Event("OnQueryChange", "query"))...)
+	tsx.Register(module, map[string]core.Node{"ListRow": ui.ListRow{}, "Masonry": ui.Masonry{}}, options()...)
 }
 
 // Icon draws Name, Size points square in Color, the text's when nil.

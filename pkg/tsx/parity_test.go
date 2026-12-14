@@ -113,6 +113,7 @@ var excludedControls = map[string]map[string]string{
 		"ColorNotationMenu": "a part of ColorPicker, as ColorChannels is: it chooses the notation the picker's fields spell the color in, and NSH exports no such part (website/modules/nsh-base.md:30)",
 		"ResizeHandle":      "a part of ResizablePanelGroup, which places and drags it; NSH keeps resize_handle in Rust (crates/nsh-base/src/lib.rs:224) and exports none from nsh/base (website/modules/nsh-base.md:30)",
 		"SuggestList":       "it shows a core.Suggest, the query a Go text field owns, which JS cannot make yet; NSH has no SuggestList (no suggest module in crates/nsh-base/src, and none in website/modules/nsh-base.md:30)",
+		"TokenInput":        "it edits a base.TokenDraft and takes a base.TokenInputState, Go values JS cannot make yet; ui/chat's Composer holds one in Go",
 	},
 	"github.com/nsgo-dev/nsgo/ui": {
 		"Cell":         "a layout part ui's own rows and lists build their cells with, not a component an app places",

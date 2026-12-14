@@ -193,7 +193,7 @@ export function ConversationDemo() {
         sendAccessibilityLabel="Send"
         stopAccessibilityLabel="Stop"
         running={writing()}
-        onSend={() => { draft.set(""); writing.set(true); }}
+        onSend={() => { draft.set(""); hasPhoto.set(false); hasFile.set(false); writing.set(true); }}
         onStop={() => writing.set(false)}
         hasAttachments={hasPhoto() || hasFile()}
         attachments={() => (

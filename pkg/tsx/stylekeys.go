@@ -232,7 +232,7 @@ func (r *runtime) styleKey(s *core.Style, key string, v js.Value) {
 			"fill": core.Stretch, "none": core.Center, "scale-down": core.ScaleDown})
 
 	case "backgroundColor":
-		s.Background = r.color(key, v)
+		setColor(s, &s.Background, func(d *core.DeferredColors) *core.DeferredColor { return &d.Background }, r.colorValue(key, v))
 	case "backgroundImage":
 		g, ok := cssGradients(v.String())
 		r.check(key, v, ok)
@@ -283,28 +283,27 @@ func (r *runtime) styleKey(s *core.Style, key string, v js.Value) {
 		s.Borders.Left = points(v)
 		s.PhysicalBorders.Widths |= core.SideLeft
 	case "borderColor":
-		s.BorderColor = core.SetColor(r.color(key, v))
-		s.BorderColors = core.AllColors(s.BorderColor)
+		setBorderColors(s, r.borderColor(key, v))
 	case "borderTopColor":
-		s.BorderColors.Top = core.SetColor(r.color(key, v))
+		setColor(s, &s.BorderColors.Top, func(d *core.DeferredColors) *core.DeferredColor { return &d.BorderColors.Top }, r.borderColor(key, v))
 	case "borderEndColor":
-		s.BorderColors.Right = core.SetColor(r.color(key, v))
+		setColor(s, &s.BorderColors.Right, func(d *core.DeferredColors) *core.DeferredColor { return &d.BorderColors.Right }, r.borderColor(key, v))
 	case "borderRightColor":
-		s.BorderColors.Right = core.SetColor(r.color(key, v))
+		setColor(s, &s.BorderColors.Right, func(d *core.DeferredColors) *core.DeferredColor { return &d.BorderColors.Right }, r.borderColor(key, v))
 		s.PhysicalBorders.Colors |= core.SideRight
 	case "borderBottomColor":
-		s.BorderColors.Bottom = core.SetColor(r.color(key, v))
+		setColor(s, &s.BorderColors.Bottom, func(d *core.DeferredColors) *core.DeferredColor { return &d.BorderColors.Bottom }, r.borderColor(key, v))
 	case "borderStartColor":
-		s.BorderColors.Left = core.SetColor(r.color(key, v))
+		setColor(s, &s.BorderColors.Left, func(d *core.DeferredColors) *core.DeferredColor { return &d.BorderColors.Left }, r.borderColor(key, v))
 	case "borderLeftColor":
-		s.BorderColors.Left = core.SetColor(r.color(key, v))
+		setColor(s, &s.BorderColors.Left, func(d *core.DeferredColors) *core.DeferredColor { return &d.BorderColors.Left }, r.borderColor(key, v))
 		s.PhysicalBorders.Colors |= core.SideLeft
 	case "borderStyle":
 		s.BorderStyle = pick(r, key, v, borderStyles)
 	case "outlineWidth":
 		s.OutlineWidth = points(v)
 	case "outlineColor":
-		s.OutlineColor = r.color(key, v)
+		setColor(s, &s.OutlineColor, func(d *core.DeferredColors) *core.DeferredColor { return &d.OutlineColor }, r.colorValue(key, v))
 	case "outlineStyle":
 		s.OutlineStyle = pick(r, key, v, borderStyles)
 	case "outlineOffset":
@@ -320,15 +319,12 @@ func (r *runtime) styleKey(s *core.Style, key string, v js.Value) {
 	case "boxShadow":
 		s.Shadows = r.shadows(key, v)
 	case "shadowColor":
-		s.ShadowColor = r.color(key, v)
+		setColor(s, &s.ShadowColor, func(d *core.DeferredColors) *core.DeferredColor { return &d.ShadowColor }, r.colorValue(key, v))
 	case "shadowOffset":
 		s.ShadowOffset = r.offset(v)
 	case "shadowOpacity":
 		// After shadowColor (late keys), black when it is unset.
-		if s.ShadowColor == 0 {
-			s.ShadowColor = core.RGB(0)
-		}
-		s.ShadowColor = s.ShadowColor.Faded(float32(finite(v)))
+		fadeShadow(s, float32(finite(v)))
 	case "shadowRadius":
 		s.ShadowRadius = points(v)
 	case "filter":
@@ -459,17 +455,15 @@ func (r *runtime) styleKey(s *core.Style, key string, v js.Value) {
 			"text-top": core.VerticalAlignTextTop, "text-bottom": core.VerticalAlignTextBottom,
 			"middle": core.VerticalAlignMiddle})
 	case "tintColor":
-		s.TintColor = r.color(key, v)
+		setColor(s, &s.TintColor, func(d *core.DeferredColors) *core.DeferredColor { return &d.TintColor }, r.colorValue(key, v))
 	case "objectPosition":
 		p, ok := cssObjectPosition(v.String())
 		r.check(key, v, ok)
 		s.ObjectPosition = p
 
 	case "color":
-		// currentColor is the color it inherits.
-		if c := r.color(key, v); c != core.CurrentColor {
-			s.Color = c
-		}
+		// currentColor is the text color the view inherits.
+		setColor(s, &s.Color, func(d *core.DeferredColors) *core.DeferredColor { return &d.Color }, r.colorValue(key, v))
 	case "fontSize":
 		s.FontSize = points(v)
 	case "fontWeight":
@@ -522,7 +516,7 @@ func (r *runtime) styleKey(s *core.Style, key string, v js.Value) {
 			"double": core.DecorationDouble, "dotted": core.DecorationDotted, "dashed": core.DecorationDashed,
 			"wavy": core.DecorationWavy})
 	case "textDecorationColor":
-		s.TextDecorationColor = r.color(key, v)
+		setColor(s, &s.TextDecorationColor, func(d *core.DeferredColors) *core.DeferredColor { return &d.TextDecorationColor }, r.colorValue(key, v))
 	case "backgroundInsetTop":
 		s.BackgroundInsetTop = r.length(key, v)
 	case "backgroundInsetBottom":
@@ -540,15 +534,9 @@ func (r *runtime) styleKey(s *core.Style, key string, v js.Value) {
 			"uppercase": core.TextTransformUppercase, "lowercase": core.TextTransformLowercase,
 			"capitalize": core.TextTransformCapitalize})
 	case "textShadow":
-		// One shadow draws: of several layers, the widest.
-		s.TextShadowColor, s.TextShadowOffset, s.TextShadowRadius = 0, core.Point{}, 0
-		for i, sh := range r.shadows(key, v) {
-			if i == 0 || sh.Blur >= s.TextShadowRadius {
-				s.TextShadowColor, s.TextShadowOffset, s.TextShadowRadius = sh.Color, sh.Offset, sh.Blur
-			}
-		}
+		r.textShadow(s, key, v)
 	case "textShadowColor":
-		s.TextShadowColor = r.color(key, v)
+		setColor(s, &s.TextShadowColor, func(d *core.DeferredColors) *core.DeferredColor { return &d.TextShadowColor }, r.colorValue(key, v))
 	case "textShadowOffset":
 		s.TextShadowOffset = r.offset(v)
 	case "textShadowRadius":
@@ -557,11 +545,11 @@ func (r *runtime) styleKey(s *core.Style, key string, v js.Value) {
 		s.WritingDirection = map[string]core.WritingDirection{"auto": core.WritingAuto, "ltr": core.WritingLTR,
 			"rtl": core.WritingRTL}[v.String()]
 	case "placeholderColor":
-		s.PlaceholderColor = r.color(key, v)
+		setColor(s, &s.PlaceholderColor, func(d *core.DeferredColors) *core.DeferredColor { return &d.PlaceholderColor }, r.colorValue(key, v))
 	case "selectionColor":
-		s.SelectionColor = r.color(key, v)
+		setColor(s, &s.SelectionColor, func(d *core.DeferredColors) *core.DeferredColor { return &d.SelectionColor }, r.colorValue(key, v))
 	case "caretColor":
-		s.CaretColor = r.color(key, v)
+		setColor(s, &s.CaretColor, func(d *core.DeferredColors) *core.DeferredColor { return &d.CaretColor }, r.colorValue(key, v))
 	case "fontVariant":
 		s.FontVariant = core.FontVariantNormal
 		var names []string
@@ -669,28 +657,6 @@ func (r *runtime) rotate(s *core.Style, v js.Value) {
 	default:
 		r.warn("style key \"rotate\" has no value %q", str)
 	}
-}
-
-// shadows reads a CSS list of shadows or a list of layers, { x, y, blur,
-// spread, color, inset }.
-func (r *runtime) shadows(key string, v js.Value) []core.BoxShadow {
-	items := r.arrayItems(v)
-	if items == nil {
-		sh, ok := cssShadows(v.String())
-		r.check(key, v, ok)
-		return sh
-	}
-	out := make([]core.BoxShadow, 0, len(items))
-	for _, it := range items {
-		o := r.options(it)
-		sh := core.BoxShadow{Color: core.CurrentColor, Inset: o.bool("inset", false), Spread: core.Points(o.float("spread", 0)),
-			Blur: core.Points(o.float("blur", 0)), Offset: core.Point{X: core.Points(o.float("x", 0)), Y: core.Points(o.float("y", 0))}}
-		if c := o.get("color"); defined(c) {
-			sh.Color = r.color(key, c)
-		}
-		out = append(out, sh)
-	}
-	return out
 }
 
 // transform reads a transform: CSS's string, or a list of steps. The
@@ -1019,17 +985,6 @@ func (r *runtime) duration(key string, v js.Value) time.Duration {
 	return millis(ms)
 }
 
-// paint reads none, currentColor or a color.
-func (r *runtime) paint(key string, v js.Value) core.Paint {
-	switch v.String() {
-	case "none":
-		return core.PaintNone
-	case "currentColor":
-		return core.PaintCurrentColor
-	}
-	return core.PaintColor(r.color(key, v))
-}
-
 // offset reads { width, height }.
 func (r *runtime) offset(v js.Value) core.Point {
 	o := r.options(v)
@@ -1184,14 +1139,6 @@ func intrinsic(s string) (core.Length, bool) {
 		return core.FitContent, true
 	}
 	return core.Length{}, false
-}
-
-func (r *runtime) color(key string, v js.Value) core.Color {
-	c, err := core.ParseColor(v.String())
-	if err != nil {
-		r.warn("style key %q: %v", key, err)
-	}
-	return c
 }
 
 // fontWeight decodes "normal", "bold" or a weight from 1 to 1000, as a

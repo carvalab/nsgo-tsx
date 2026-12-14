@@ -277,7 +277,8 @@ func registerMoreControls(module string, openReason tsx.Option) {
 		tsx.Event("OnOpenChange", "side"), tsx.Rename("Child", "children"),
 		// A group coordinates the rows' state in Go.
 		tsx.Omit("Group"))...)
-	tsx.Register(module, map[string]core.Node{"SettingsDialog": ui.SettingsDialog{}}, options(openReason)...)
+	tsx.Register(module, map[string]core.Node{"SettingsDialog": ui.SettingsDialog{}},
+		options(tsx.SettingsDialogOptions(openReason)...)...)
 	tsx.Register(module, map[string]core.Node{"FormField": FormField{}}, options(tsx.Event("OnChange", "value"), tsx.Event("OnSubmit", "text"))...)
 	tsx.Register(module, map[string]core.Node{"FormRow": ui.FormRow{}}, options()...)
 	tsx.Register(module, map[string]core.Node{"FormSection": ui.FormSection{}}, options(

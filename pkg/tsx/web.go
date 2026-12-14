@@ -52,29 +52,54 @@ type roundTrip Fetcher
 
 func (f roundTrip) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
 
+// runProgram runs program, which defines globals with the natives it is called with, and is what defines them.
+func runProgram(vm *js.Runtime, program *js.Program, natives *js.Object) (*js.Object, error) {
+	v, err := vm.RunProgram(program)
+	if err != nil {
+		return nil, err
+	}
+	install, ok := js.AssertFunction(v)
+	if !ok {
+		return nil, errors.New("tsx: the web globals' script is not a function")
+	}
+	out, err := install(js.Undefined(), vm.GlobalObject(), natives)
+	if err != nil {
+		return nil, err
+	}
+	if !defined(out) {
+		return nil, nil // intl.js defines the globals only
+	}
+	return vm.ToObject(out), nil
+}
+
+// InstallWeb defines the web APIs' globals in vm as an app's realm has them, Intl among them, for a realm outside
+// an app's runtime: a test file's. now is the realm's clock in milliseconds.
+func InstallWeb(vm *js.Runtime, now func() float64) error {
+	natives := realmNatives(&webRealm{vm: vm, now: now, seq: new(int), blobs: new(map[string]blobEntry),
+		fetch: func(call js.FunctionCall) js.Value { return testFetch(vm, call) }})
+	if _, err := runProgram(vm, webProgram, natives); err != nil {
+		return err
+	}
+	if js.Properties().HasNativeIntl {
+		return nil
+	}
+	_, err := runProgram(vm, intlProgram, (&runtime{vm: vm}).intlNatives())
+	return err
+}
+
 // installWeb defines the web APIs' globals.
 func (r *runtime) installWeb() {
-	v, err := r.vm.RunProgram(webProgram)
+	web, err := runProgram(r.vm, webProgram, r.appNatives())
 	if err != nil {
 		panic(err)
 	}
-	install, _ := js.AssertFunction(v)
-	natives := r.webNatives()
-	out, err := install(js.Undefined(), r.vm.GlobalObject(), natives)
-	if err != nil {
-		panic(err)
+	if web != nil {
+		r.web = web
 	}
-
-	r.web = r.vm.ToObject(out)
 	if js.Properties().HasNativeIntl {
 		return
 	}
-	v, err = r.vm.RunProgram(intlProgram)
-	if err != nil {
-		panic(err)
-	}
-	install, _ = js.AssertFunction(v)
-	if _, err := install(js.Undefined(), r.vm.GlobalObject(), r.intlNatives()); err != nil {
+	if _, err := runProgram(r.vm, intlProgram, r.intlNatives()); err != nil {
 		panic(err)
 	}
 }
@@ -102,23 +127,22 @@ type webRealm struct {
 	seq   *int
 }
 
-// webNatives returns the natives web.js is called with.
-func webNatives(realm *webRealm) *js.Object {
-	r := realm
+// realmNatives returns the natives web.js is called with.
+func realmNatives(realm *webRealm) *js.Object {
 	n := realm.vm.NewObject()
 	set := func(name string, f func(call js.FunctionCall) js.Value) { _ = n.Set(name, realm.vm.ToValue(f)) }
 	set("now", func(js.FunctionCall) js.Value {
-		return r.vm.ToValue(r.now())
+		return realm.vm.ToValue(realm.now())
 	})
 	set("utf8Encode", func(call js.FunctionCall) js.Value {
-		return r.encodeUTF8(arg(call, 0))
+		return encodeUTF8(realm.vm, arg(call, 0))
 	})
 	set("utf8Decode", func(call js.FunctionCall) js.Value {
-		b := r.bytes(arg(call, 0))
+		b := bytesOf(arg(call, 0))
 		if arg(call, 1).ToBoolean() && !utf8.Valid(b) {
 			return js.Null()
 		}
-		return r.vm.ToValue(strings.ToValidUTF8(string(b), "�"))
+		return realm.vm.ToValue(strings.ToValidUTF8(string(b), "�"))
 	})
 	set("atob", func(call js.FunctionCall) js.Value {
 		s := strings.Map(func(c rune) rune {
@@ -138,7 +162,7 @@ func webNatives(realm *webRealm) *js.Object {
 		for i, c := range b {
 			runes[i] = rune(c)
 		}
-		return r.vm.ToValue(string(runes))
+		return realm.vm.ToValue(string(runes))
 	})
 	set("btoa", func(call js.FunctionCall) js.Value {
 		s := arg(call, 0).String()
@@ -149,17 +173,17 @@ func webNatives(realm *webRealm) *js.Object {
 			}
 			b = append(b, byte(c))
 		}
-		return r.vm.ToValue(base64.StdEncoding.EncodeToString(b))
+		return realm.vm.ToValue(base64.StdEncoding.EncodeToString(b))
 	})
 	set("formEncode", func(call js.FunctionCall) js.Value {
-		return r.vm.ToValue(formEncode(arg(call, 0).String()))
+		return realm.vm.ToValue(formEncode(arg(call, 0).String()))
 	})
 	set("formDecode", func(call js.FunctionCall) js.Value {
 		s := arg(call, 0).String()
 		if d, err := url.QueryUnescape(s); err == nil {
-			return r.vm.ToValue(d)
+			return realm.vm.ToValue(d)
 		}
-		return r.vm.ToValue(strings.ReplaceAll(s, "+", " "))
+		return realm.vm.ToValue(strings.ReplaceAll(s, "+", " "))
 	})
 	set("parseURL", func(call js.FunctionCall) js.Value {
 		var base string
@@ -170,7 +194,7 @@ func webNatives(realm *webRealm) *js.Object {
 		if !ok {
 			return js.Null()
 		}
-		return r.urlParts(u)
+		return urlPartsOf(realm.vm, u)
 	})
 	// A setter's URL is normalized again: a host lowercased, a default
 	// port dropped, a path encoded.
@@ -222,56 +246,76 @@ func webNatives(realm *webRealm) *js.Object {
 		if !ok {
 			return js.Null()
 		}
-		return r.urlParts(u)
+		return urlPartsOf(realm.vm, u)
 	})
-	set("baseURL", func(js.FunctionCall) js.Value { return r.vm.ToValue(r.base) })
+	set("baseURL", func(js.FunctionCall) js.Value { return realm.vm.ToValue(realm.base) })
 	set("blobURL", func(call js.FunctionCall) js.Value {
-		*r.seq++
-		url := fmt.Sprintf("blob:nsgo/%d", *r.seq)
-		if *r.blobs == nil {
-			*r.blobs = map[string]blobEntry{}
+		*realm.seq++
+		url := fmt.Sprintf("blob:nsgo/%d", *realm.seq)
+		if *realm.blobs == nil {
+			*realm.blobs = map[string]blobEntry{}
 		}
-		(*r.blobs)[url] = blobEntry{bytes.Clone(r.bytes(arg(call, 0))), arg(call, 1).String()}
-		return r.vm.ToValue(url)
+		(*realm.blobs)[url] = blobEntry{bytes.Clone(bytesOf(arg(call, 0))), arg(call, 1).String()}
+		return realm.vm.ToValue(url)
 	})
 	set("revokeBlobURL", func(call js.FunctionCall) js.Value {
-		delete(*r.blobs, arg(call, 0).String())
+		delete(*realm.blobs, arg(call, 0).String())
 		return js.Undefined()
 	})
 	set("blobOf", func(call js.FunctionCall) js.Value {
-		b, ok := (*r.blobs)[arg(call, 0).String()]
+		b, ok := (*realm.blobs)[arg(call, 0).String()]
 		if !ok {
 			return js.Null()
 		}
-		o := r.vm.NewObject()
-		_ = o.Set("bytes", r.vm.NewArrayBuffer(bytes.Clone(b.bytes)))
+		o := realm.vm.NewObject()
+		_ = o.Set("bytes", realm.vm.NewArrayBuffer(bytes.Clone(b.bytes)))
 		_ = o.Set("type", b.typ)
 		return o
 	})
-	set("fetch", r.fetch)
+	set("fetch", realm.fetch)
 	return n
 }
 
-// webNatives are the natives of the app's own realm.
-func (r *runtime) webNatives() *js.Object {
-	return webNatives(&webRealm{vm: r.vm, now: func() float64 { return r.millis(r.cx.Now()) }, fetch: r.fetch,
+// appNatives are the natives of the app's own realm.
+func (r *runtime) appNatives() *js.Object {
+	return realmNatives(&webRealm{vm: r.vm, now: func() float64 { return r.millis(r.cx.Now()) }, fetch: r.fetch,
 		base: r.base, blobs: &r.blobs, seq: &r.blobSeq})
 }
 
-// WebNatives returns the natives web.js is called with, for a realm outside an app's runtime: a test
-// file's, which has no app clock and no network. nsgo-tsx's own packages define the web globals with it.
-func WebNatives(vm *js.Runtime, now func() float64) *js.Object {
-	seq := new(int)
-	blobs := new(map[string]blobEntry)
-	return webNatives(&webRealm{vm: vm, now: now, blobs: blobs, seq: seq, fetch: func(call js.FunctionCall) js.Value {
-		// No network in a test file's realm: the request fails as a test app's does with no route for it.
-		fail, ok := js.AssertFunction(arg(call, 6))
-		if ok {
-			_, _ = fail(js.Undefined(), vm.NewTypeError("nsgo/test: a test file's realm has no network: %s %s",
-				arg(call, 1).String(), arg(call, 0).String()))
+// responseObject is what web.js reads a request's answer from: its status, its headers and its body's bytes.
+func responseObject(vm *js.Runtime, res *fetched) *js.Object {
+	o := vm.NewObject()
+	_ = o.Set("status", res.status)
+	_ = o.Set("statusText", res.statusText)
+	_ = o.Set("url", res.url)
+	_ = o.Set("redirected", res.redirected)
+	hs := make([]any, len(res.headers))
+	for i, h := range res.headers {
+		hs[i] = []any{h[0], h[1]}
+	}
+	_ = o.Set("headers", hs)
+	_ = o.Set("body", vm.NewArrayBuffer(res.body))
+	return o
+}
+
+// testFetch answers a test file's request, which has no network: a data: URL, as NSH answers one locally
+// (crates/nsh-js/src/web/fetch.rs:1358), and a failure for any other, as a test app's request with no route.
+func testFetch(vm *js.Runtime, call js.FunctionCall) js.Value {
+	target := arg(call, 0).String()
+	noop := vm.ToValue(func(js.FunctionCall) js.Value { return js.Undefined() })
+	if strings.HasPrefix(target, "data:") {
+		if res, err := fetchData(target); err == nil {
+			if done, ok := js.AssertFunction(arg(call, 5)); ok {
+				_, _ = done(js.Undefined(), responseObject(vm, res))
+			}
+			return noop
 		}
-		return vm.ToValue(func(js.FunctionCall) js.Value { return js.Undefined() })
-	}})
+	}
+	if fail, ok := js.AssertFunction(arg(call, 6)); ok {
+		_, _ = fail(js.Undefined(), vm.NewTypeError("nsgo/test: a test file's realm has no network: %s %s",
+			arg(call, 1).String(), target))
+	}
+	return noop
 }
 
 // blobEntry is what a blob: URL names: a blob's bytes and type.
@@ -280,15 +324,10 @@ type blobEntry struct {
 	typ   string
 }
 
-// bytes reads an ArrayBuffer or a view of one.
-func (r *runtime) bytes(v js.Value) []byte { return bytesOf(v) }
-
-// bytes, encodeUTF8 and urlParts are the same, for a realm outside a runtime.
-func (r *webRealm) bytes(v js.Value) []byte { return bytesOf(v) }
-func (r *webRealm) encodeUTF8(v js.Value) js.Value {
-	return r.vm.ToValue(r.vm.NewArrayBuffer([]byte(v.String())))
+// encodeUTF8 is a string's UTF-8 bytes.
+func encodeUTF8(vm *js.Runtime, v js.Value) js.Value {
+	return vm.ToValue(vm.NewArrayBuffer([]byte(v.String())))
 }
-func (r *webRealm) urlParts(u *url.URL) *js.Object { return urlPartsOf(r.vm, u) }
 
 // bytesOf reads an ArrayBuffer or a view of one.
 func bytesOf(v js.Value) []byte {
@@ -496,8 +535,6 @@ func formEncode(s string) string {
 	return b.String()
 }
 
-func (r *runtime) urlParts(u *url.URL) *js.Object { return urlPartsOf(r.vm, u) }
-
 // urlPartsOf is the URL's parts, for vm.
 func urlPartsOf(vm *js.Runtime, u *url.URL) *js.Object {
 	o := vm.NewObject()
@@ -547,7 +584,7 @@ func (r *runtime) fetch(call js.FunctionCall) js.Value {
 	}
 	var body []byte
 	if b := arg(call, 3); defined(b) {
-		body = bytes.Clone(r.bytes(b))
+		body = bytes.Clone(bytesOf(b))
 	}
 	redirect, done, fail := arg(call, 4).String(), arg(call, 5), arg(call, 6)
 	opts := fetchOptions{redirect: redirect, fetcher: fetcherKey.Use(r.cx), body: r.limits.Body}
@@ -610,20 +647,7 @@ func (r *runtime) fetch(call js.FunctionCall) js.Value {
 			}
 			return
 		}
-		answer(func() {
-			o := r.vm.NewObject()
-			_ = o.Set("status", res.status)
-			_ = o.Set("statusText", res.statusText)
-			_ = o.Set("url", res.url)
-			_ = o.Set("redirected", res.redirected)
-			hs := make([]any, len(res.headers))
-			for i, h := range res.headers {
-				hs[i] = []any{h[0], h[1]}
-			}
-			_ = o.Set("headers", hs)
-			_ = o.Set("body", r.vm.NewArrayBuffer(res.body))
-			r.call(done, o)
-		})
+		answer(func() { r.call(done, responseObject(r.vm, res)) })
 	}()
 	return r.function(func(js.FunctionCall) js.Value {
 		cancel()

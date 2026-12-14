@@ -130,6 +130,7 @@ func init() {
 		// A group coordinates the rows' state in Go.
 		Omit("Group"))...)
 	Register("nsgo/base", map[string]core.Node{"FloatingWindow": base.FloatingWindow{}}, options(
+		Event("OnDragStart", "offset"), Event("OnDrag", "offset"), Event("OnDragEnd", "offset"),
 		// A stack keeps the windows' z-order and offsets in Go; Content takes a handle of Go pan and position callbacks.
 		Omit("Stack", "Content"))...)
 	Shape("SliderValue", `export type SliderValue = number | [number, number];`, func(base.SliderValue) map[string]any { return nil }, nil)
@@ -190,4 +191,26 @@ func (r *runtime) scrollbarTheme(v js.Value) core.ScrollbarMaker {
 	theme := new(base.ScrollbarTheme)
 	reflect.ValueOf(theme).Elem().Set(r.decode(o, reflect.TypeFor[base.ScrollbarTheme]()))
 	return theme
+}
+
+// SettingsDialogOptions are the face of nsgo/ui's SettingsDialog: its content
+// is given the narrow say as a function, as Go's func(narrow func() bool)
+// declares it, which reflection cannot write.
+func SettingsDialogOptions(openReason Option) []Option {
+	return []Option{
+		openReason,
+		custom("Content", func(p *props, v reflect.Value) {
+			r := p.r
+			v.Set(reflect.ValueOf(func(narrow func() bool) core.Node {
+				render := p.peek("content")
+				if !defined(render) {
+					// ui's SettingsDialog calls Content without a nil check, so
+					// an app that gives none gets a dialog that draws nothing.
+					return core.View{}
+				}
+				n := r.accessor(func() js.Value { return r.vm.ToValue(narrow()) })
+				return r.region(func() js.Value { return r.call(render, n) })
+			}))
+		}, "content: (narrow: () => boolean) => JSX.Element"),
+	}
 }

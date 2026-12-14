@@ -33,10 +33,10 @@ func (r *runtime) signal(call js.FunctionCall) js.Value {
 func (r *runtime) computed(call js.FunctionCall) js.Value {
 	fn := arg(call, 0)
 	prev := js.Undefined()
-	m := core.NewMemoFunc(r.cx, func() js.Value {
+	m := eager(core.NewMemoFunc(r.cx, func() js.Value {
 		prev = r.call(fn, prev)
 		return prev
-	}, r.equals(arg(call, 1)))
+	}, r.equals(arg(call, 1))))
 	return r.accessor(m.Get)
 }
 
@@ -93,3 +93,12 @@ func (r *runtime) equals(options js.Value) func(a, b js.Value) bool {
 }
 
 func strictEquals(a, b js.Value) bool { return a.StrictEquals(b) }
+
+// eager runs a memo at creation, as NSGo's did before it made them lazy:
+// the guest code the memo calls first stays out of the render effect's
+// call slice. In a parked List spare cell core holds the run back, so the
+// guest code runs when the cell shows a row again.
+func eager[T any](m *core.Memo[T]) *core.Memo[T] {
+	m.GetUntracked()
+	return m
+}

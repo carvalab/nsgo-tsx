@@ -390,13 +390,13 @@ func (r *runtime) memoizeRun(value js.Value) js.Value {
 // itemMemo is a memo of fn, one function of an array of children; a
 // function fn returns gets a memo of its own, under this one.
 func (r *runtime) itemMemo(fn js.Value) js.Value {
-	m := core.NewMemoFunc(r.cx, func() js.Value {
+	m := eager(core.NewMemoFunc(r.cx, func() js.Value {
 		v := r.call(fn)
 		if isFunction(v) {
 			return r.itemMemo(v)
 		}
 		return v
-	}, strictEquals)
+	}, strictEquals))
 	return r.accessor(m.Get)
 }
 
@@ -614,8 +614,8 @@ func (r *runtime) reconcile(p *node, old, b []*node, marker *node) {
 // change of truthiness, under the branch's memo.
 func (r *runtime) cond(call js.FunctionCall) js.Value {
 	when, then, otherwise := arg(call, 0), arg(call, 1), arg(call, 2)
-	truthy := core.NewMemo(r.cx, func() bool { return r.call(when).ToBoolean() })
-	branch := core.NewMemoFunc(r.cx, func() js.Value {
+	truthy := eager(core.NewMemo(r.cx, func() bool { return r.call(when).ToBoolean() }))
+	branch := eager(core.NewMemoFunc(r.cx, func() js.Value {
 		b := otherwise
 		if truthy.Get() {
 			b = then
@@ -624,7 +624,7 @@ func (r *runtime) cond(call js.FunctionCall) js.Value {
 			return js.Undefined()
 		}
 		return core.Untracked(r.cx, func() js.Value { return r.call(b) })
-	}, strictEquals)
+	}, strictEquals))
 	return r.accessor(branch.Get)
 }
 
@@ -647,7 +647,7 @@ func (r *runtime) each(call js.FunctionCall) js.Value {
 	// The rows go with the owner each is called under, not the memo.
 	home := r.cx.Child()
 	var rows []*row
-	m := core.NewMemoFunc(r.cx, func() js.Value {
+	m := eager(core.NewMemoFunc(r.cx, func() js.Value {
 		items := r.arrayItems(r.call(list))
 		var outputs []any
 		home.Run(func() {
@@ -695,7 +695,7 @@ func (r *runtime) each(call js.FunctionCall) js.Value {
 			}
 		})
 		return r.vm.NewArray(outputs...)
-	}, nil)
+	}, nil))
 	return r.accessor(m.Get)
 }
 

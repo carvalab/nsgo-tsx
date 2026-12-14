@@ -144,6 +144,9 @@ test("toEqual compares an ArrayBuffer and a DataView by their bytes", () => {
   expect(new Uint8Array([1, 2]).buffer).not.toEqual(new Uint8Array([1, 3]).buffer);
   expect(new DataView(new Uint8Array([1, 2]).buffer)).toEqual(new DataView(new Uint8Array([1, 2]).buffer));
   expect(new DataView(new Uint8Array([1, 2]).buffer)).not.toEqual(new DataView(new Uint8Array([1, 3]).buffer));
+  // A view compares the bytes it shows, not its whole buffer.
+  expect(new DataView(new Uint8Array([9, 1, 2, 9]).buffer, 1, 2)).toEqual(new DataView(new Uint8Array([1, 2]).buffer));
+  expect(new DataView(new Uint8Array([9, 1, 2, 9]).buffer, 1, 2)).not.toEqual(new DataView(new Uint8Array([9, 1]).buffer));
 });
 
 test("a Set and a Map match as many entries as they have, a subset of them or not", () => {

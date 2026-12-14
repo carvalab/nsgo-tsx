@@ -194,8 +194,8 @@ func (r *runtime) scrollbarTheme(v js.Value) core.ScrollbarMaker {
 }
 
 // SettingsDialogOptions are the face of nsgo/ui's SettingsDialog: its content
-// is given the narrow say as a function, as Go's func(narrow func() bool)
-// declares it, which reflection cannot write.
+// gets narrow as a function, as Go's func(narrow func() bool) declares it,
+// which reflection cannot write.
 func SettingsDialogOptions(openReason Option) []Option {
 	return []Option{
 		openReason,

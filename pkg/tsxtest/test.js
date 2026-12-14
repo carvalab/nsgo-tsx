@@ -55,7 +55,7 @@
     }
     return false;
   };
-  // oneToOne matches two lists of entries one to one (NSH's eq_entries, values.rs:196).
+  // oneToOne matches two lists of entries one to one (NSH's eq_entries, values.rs:189).
   const oneToOne = (xs, ys, same) => {
     const matched = ys.map(() => -1);
     return xs.every((_, i) => pair(i, xs, ys, same, matched, ys.map(() => false)));
@@ -81,7 +81,7 @@
     if (t === "Error") {
       return a.name === b.name && a.message === b.message && equal({ ...a }, { ...b }, false, [...stack, [a, b]]);
     }
-    // An ArrayBuffer and a DataView compare by their bytes (NSH's as_buffer, values.rs:167).
+    // An ArrayBuffer and a DataView compare by their bytes (NSH's as_buffer, values.rs:160).
     if (t === "ArrayBuffer" || t === "DataView") {
       const bytes = (v) => new Uint8Array(t === "ArrayBuffer" ? v : v.buffer, v.byteOffset || 0, v.byteLength);
       const [x, y] = [bytes(a), bytes(b)];

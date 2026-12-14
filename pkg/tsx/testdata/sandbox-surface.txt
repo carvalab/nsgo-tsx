@@ -395,6 +395,8 @@ nsgo/ui.ImageCompare
 nsgo/ui.Input
 nsgo/ui.Link
 nsgo/ui.List
+nsgo/ui.ListRow
+nsgo/ui.Masonry
 nsgo/ui.Menu
 nsgo/ui.MenuItem
 nsgo/ui.MenuLabel

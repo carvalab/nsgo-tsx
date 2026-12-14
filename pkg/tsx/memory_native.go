@@ -23,7 +23,3 @@ func (r *runtime) limitMemory(limit int64) {
 		return err
 	})
 }
-
-func (r *runtime) encodeUTF8(v js.Value) js.Value {
-	return r.vm.ToValue(r.vm.NewArrayBuffer([]byte(v.String())))
-}

@@ -88,3 +88,45 @@ test("rejects.toMatchObject and resolves.toMatchObject check what the promise ga
   expect(await failed(expect(refused()).resolves.toMatchObject({ id: 1 })))
     .toBe('expected the promise to resolve; it rejected with Error("no route")');
 });
+
+test("a Set's and a Map's entries match as subsets, one to one (NSH's values.rs:576)", () => {
+  // The entries are subsets: { a: 1 } matches { a: 1, b: 2 }.
+  expect({ s: new Set([{ a: 1, b: 2 }]) }).toMatchObject({ s: new Set([{ a: 1 }]) });
+  expect({ m: new Map([[{ a: 1, b: 2 }, 1]]) }).toMatchObject({ m: new Map([[{ a: 1 }, 1]]) });
+  // NSH's own cases, a pairing a greedy match would spoil.
+  expect({ s: new Set([{ a: 1, b: 1 }, { a: 1, b: 2 }]) }).not.toMatchObject({
+    s: new Set([{ a: 1 }, { a: 1, b: 3 }]),
+  });
+  expect({ s: new Set([{ a: 1 }, { a: 1 }]) }).not.toMatchObject({ s: new Set([{ a: 1 }, { a: 1, b: 2 }]) });
+  expect({ s: new Set([{ a: 1, b: 2 }, { a: 1 }]) }).toMatchObject({ s: new Set([{ a: 1 }, { a: 1, b: 2 }]) });
+  expect({ m: new Map([[{ a: 1, b: 2 }, 1], [{ a: 1 }, 1]]) }).toMatchObject({
+    m: new Map([[{ a: 1 }, 1], [{ a: 1, b: 2 }, 1]]),
+  });
+});
+
+test("a plain object matches a plain object only: an array, a Date, a Map, a Set and a typed array are not ones", () => {
+  expect({ bytes: new Uint8Array([1]) }).not.toMatchObject({ bytes: { 0: 1 } });
+  expect(new Uint8Array([1])).not.toMatchObject({ 0: 1 });
+  expect({ when: new Date(5) }).not.toMatchObject({ when: {} });
+  expect({ tags: new Set(["x"]) }).not.toMatchObject({ tags: {} });
+  expect({ ids: new Map([["a", 1]]) }).not.toMatchObject({ ids: {} });
+  expect([1, 2]).not.toMatchObject({ 0: 1 });
+});
+
+test("toEqual and toMatchObject compare values that hold themselves", () => {
+  const a: any = { id: 1 }, b: any = { id: 1 };
+  a.self = a;
+  b.self = b;
+  expect(a).toEqual(b);
+  expect(a).toMatchObject(b);
+  const c: any = { id: 1 }, d: any = { id: 2 };
+  c.self = c;
+  d.self = d;
+  expect(c).not.toEqual(d);
+  expect(c).not.toMatchObject(d);
+});
+
+test("toEqual and toMatchObject tell an error's name apart", () => {
+  expect(new TypeError("x")).not.toEqual(new Error("x"));
+  expect(new TypeError("x")).not.toMatchObject(new Error("x"));
+});

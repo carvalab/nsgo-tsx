@@ -26,7 +26,8 @@ test("fetch fails, as a test app's request with no route", async () => {
   const failure = await fetch("https://radio.com.ar/x").then((r) => r.status, (e: Error) => e);
   expect(failure instanceof TypeError).toBe(true);
   expect((failure as Error).message).toBe("nsgo/test: a test file's realm has no network: GET https://radio.com.ar/x");
-  expect(await fetch("data:text/plain,hi").then(() => false, () => true)).toBe(true);
+  // A data: URL needs no network, and is answered, as NSH answers one locally.
+  expect(await fetch("data:text/plain,hi").then((r) => r.text(), () => "failed")).toBe("hi");
 });
 
 test("performance.now measures realm elapsed time and atob/btoa follow web.js", () => {
@@ -42,4 +43,11 @@ test("performance.now measures realm elapsed time and atob/btoa follow web.js", 
   }
   expect(err instanceof DOMException).toBe(true);
   expect((err as DOMException).name).toBe("InvalidCharacterError");
+});
+
+test("Intl is there, as it is in the app", () => {
+  // intl.js defines it in both realms: the engine has no Intl of its own.
+  expect(new Intl.NumberFormat("en-US").format(1234.5)).toBe("1,234.5");
+  expect((1234.5).toLocaleString("de-DE")).toBe("1.234,5");
+  expect(new Intl.DateTimeFormat("en-US", { timeZone: "UTC" }).format(new Date(0))).toBe("1/1/1970, 12:00:00 AM");
 });

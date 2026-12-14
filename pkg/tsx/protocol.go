@@ -128,9 +128,10 @@ func (r *runtime) decodeProp(n *node, name string, v js.Value) bool {
 	}
 	if _, ok := stateProps[name]; ok {
 		if s.states == nil {
-			s.states = map[string]core.Style{}
+			s.states = map[string]*core.Style{}
 		}
-		s.states[name] = r.style(v)
+		st := r.style(v)
+		s.states[name] = &st
 		return true
 	}
 	var known bool
@@ -179,14 +180,13 @@ func (r *runtime) scrollContent(n *node, p *scrollNode, name string, v js.Value)
 	p.content.Set(core.View{Style: p.contentStyle, Class: p.contentClass})
 }
 
-// fullStyle is n's style with its states' styles.
-func (n *node) fullStyle() core.Style {
+// styleInto sets dst to n's style with its states' styles.
+func (n *node) styleInto(dst *core.Style) {
 	s := n.sp()
-	style := s.style
+	*dst = s.style
 	for name, st := range s.states {
-		*stateProps[name](&style) = &st
+		*stateProps[name](dst) = st
 	}
-	return style
 }
 
 var kindNames = map[kind]string{kindView: "View", kindText: "Text", kindScroll: "Scroll", kindInput: "Input",
@@ -194,11 +194,11 @@ var kindNames = map[kind]string{kindView: "View", kindText: "Text", kindScroll: 
 
 // apply gives n's element its props.
 func (r *runtime) apply(n *node) {
-	style := n.fullStyle()
 	switch p := n.props.(type) {
 	case *viewNode:
 		v := p.view
-		v.Style, v.Class, v.Ref = style, n.classes(), p.ref
+		n.styleInto(&v.Style)
+		v.Class, v.Ref = n.classes(), p.ref
 		r.touches(&p.styleProps, &v)
 		r.gestures(&p.styleProps, &v)
 		n.elem.Set(v)
@@ -206,15 +206,18 @@ func (r *runtime) apply(n *node) {
 		r.textChanged(n)
 	case *scrollNode:
 		v := p.scroll
-		v.Style, v.Class, v.Ref = style, n.classes(), p.ref
+		n.styleInto(&v.Style)
+		v.Class, v.Ref = n.classes(), p.ref
 		n.elem.Set(v)
 	case *inputNode:
 		v := p.input
-		v.Style, v.Class, v.Ref = style, n.classes(), p.ref
+		n.styleInto(&v.Style)
+		v.Class, v.Ref = n.classes(), p.ref
 		n.elem.Set(v)
 	case *imageNode:
 		v := p.image
-		v.Style, v.Class, v.Ref = style, n.classes(), p.ref
+		n.styleInto(&v.Style)
+		v.Class, v.Ref = n.classes(), p.ref
 		n.elem.Set(v)
 	}
 }

@@ -44,24 +44,24 @@ func (r *runtime) setProp(n *node, name string, v js.Value) {
 		r.platformProp(n, name, v)
 		return
 	}
+	s := n.sp()
 	if !defined(v) {
 		// Unset: the props are made again from the others.
-		if _, ok := n.values[name]; !ok {
+		if _, ok := s.values[name]; !ok {
 			return
 		}
-		delete(n.values, name)
-		n.view, n.text, n.scroll, n.input, n.image = core.View{}, core.Text{}, core.Scroll{}, core.Input{}, core.Image{}
-		n.style, n.class, n.classList, n.states = core.Style{}, "", "", nil
-		for k, v := range n.values {
+		delete(s.values, name)
+		n.clearProps()
+		for k, v := range s.values {
 			r.decodeProp(n, k, v)
 		}
 		r.apply(n)
 		return
 	}
-	if n.values == nil {
-		n.values = map[string]js.Value{}
+	if s.values == nil {
+		s.values = map[string]js.Value{}
 	}
-	n.values[name] = v
+	s.values[name] = v
 	if r.decodeProp(n, name, v) {
 		r.apply(n)
 	}
@@ -73,6 +73,7 @@ func (r *runtime) platformProp(n *node, name string, v js.Value) {
 	if !slices.Contains(r.platformKeys(), name) {
 		return
 	}
+	s := n.sp()
 	var keys []string
 	if o, ok := v.(*js.Object); ok {
 		keys = o.Keys()
@@ -80,54 +81,75 @@ func (r *runtime) platformProp(n *node, name string, v js.Value) {
 			r.setProp(n, k, o.Get(k))
 		}
 	}
-	for _, k := range n.platform[name] {
+	for _, k := range s.platform[name] {
 		if !slices.Contains(keys, k) {
 			r.setProp(n, k, js.Undefined())
 		}
 	}
-	if n.platform == nil {
-		n.platform = map[string][]string{}
+	if s.platform == nil {
+		s.platform = map[string][]string{}
 	}
-	n.platform[name] = keys
+	s.platform[name] = keys
+}
+
+// clearProps makes n's props again from the others when one is unset: the
+// kind's props, its style and its classes; its ref, a scroll view's content
+// and the host props set stay.
+func (n *node) clearProps() {
+	s := n.sp()
+	s.style, s.states, s.class, s.classList = core.Style{}, nil, "", ""
+	switch p := n.props.(type) {
+	case *viewNode:
+		p.view = core.View{}
+	case *textNode:
+		p.text = core.Text{}
+	case *scrollNode:
+		p.scroll = core.Scroll{}
+	case *inputNode:
+		p.input = core.Input{}
+	case *imageNode:
+		p.image = core.Image{}
+	}
 }
 
 // decodeProp decodes prop name into n's props, reporting whether n has it.
 func (r *runtime) decodeProp(n *node, name string, v js.Value) bool {
+	s := n.sp()
 	switch name {
 	case "style":
-		n.style = r.style(v)
+		s.style = r.style(v)
 		return true
 	case "class":
-		n.class = stringOf(v)
+		s.class = stringOf(v)
 		return true
 	case "classList":
-		n.classList = r.classList(v)
+		s.classList = r.classList(v)
 		return true
 	}
 	if _, ok := stateProps[name]; ok {
-		if n.states == nil {
-			n.states = map[string]core.Style{}
+		if s.states == nil {
+			s.states = map[string]core.Style{}
 		}
-		n.states[name] = r.style(v)
+		s.states[name] = r.style(v)
 		return true
 	}
 	var known bool
-	switch n.kind {
-	case kindView:
-		known = r.viewProp(&n.view, name, v)
-	case kindText:
-		known = r.textProp(&n.text, name, v)
-	case kindScroll:
+	switch p := n.props.(type) {
+	case *viewNode:
+		known = r.viewProp(&p.view, name, v)
+	case *textNode:
+		known = r.textProp(&p.text, name, v)
+	case *scrollNode:
 		if name == "contentStyle" || name == "contentClass" {
-			r.scrollContent(n, name, v)
+			r.scrollContent(n, p, name, v)
 			return true
 		}
-		known = r.scrollProp(&n.scroll, name, v)
-		n.horizontal = n.scroll.Horizontal
-	case kindInput:
-		known = r.inputProp(&n.input, name, v)
-	case kindImage:
-		known = r.imageProp(&n.image, name, v)
+		known = r.scrollProp(&p.scroll, name, v)
+		n.horizontal = p.scroll.Horizontal
+	case *inputNode:
+		known = r.inputProp(&p.input, name, v)
+	case *imageNode:
+		known = r.imageProp(&p.image, name, v)
 	}
 	if !known {
 		r.warn("<%s> has no prop %q yet", kindNames[n.kind], name)
@@ -138,29 +160,30 @@ func (r *runtime) decodeProp(n *node, name string, v js.Value) bool {
 // scrollContent sets a scroll view's contentStyle or contentClass: a view
 // around its content, which scrolls with it and holds its children. The
 // first one makes the view, moving the children made already into it.
-func (r *runtime) scrollContent(n *node, name string, v js.Value) {
-	if n.content == nil {
-		n.content = r.newCoreElement(r.cx, core.View{})
+func (r *runtime) scrollContent(n *node, p *scrollNode, name string, v js.Value) {
+	if p.content == nil {
+		p.content = r.newCoreElement(r.cx, core.View{})
 		for _, c := range n.children {
 			if c.kind != kindRaw {
 				n.elem.Remove(c.elem)
-				n.content.Insert(c.elem, nil)
+				p.content.Insert(c.elem, nil)
 			}
 		}
-		n.elem.Insert(n.content, nil)
+		n.elem.Insert(p.content, nil)
 	}
 	if name == "contentStyle" {
-		n.contentStyle = r.style(v)
+		p.contentStyle = r.style(v)
 	} else {
-		n.contentClass = stringOf(v)
+		p.contentClass = stringOf(v)
 	}
-	n.content.Set(core.View{Style: n.contentStyle, Class: n.contentClass})
+	p.content.Set(core.View{Style: p.contentStyle, Class: p.contentClass})
 }
 
 // fullStyle is n's style with its states' styles.
 func (n *node) fullStyle() core.Style {
-	style := n.style
-	for name, st := range n.states {
+	s := n.sp()
+	style := s.style
+	for name, st := range s.states {
 		*stateProps[name](&style) = &st
 	}
 	return style
@@ -172,26 +195,26 @@ var kindNames = map[kind]string{kindView: "View", kindText: "Text", kindScroll: 
 // apply gives n's element its props.
 func (r *runtime) apply(n *node) {
 	style := n.fullStyle()
-	switch n.kind {
-	case kindView:
-		v := n.view
-		v.Style, v.Class, v.Ref = style, n.classes(), n.ref
-		r.touches(n, &v)
-		r.gestures(n, &v)
+	switch p := n.props.(type) {
+	case *viewNode:
+		v := p.view
+		v.Style, v.Class, v.Ref = style, n.classes(), p.ref
+		r.touches(&p.styleProps, &v)
+		r.gestures(&p.styleProps, &v)
 		n.elem.Set(v)
-	case kindText:
+	case *textNode:
 		r.textChanged(n)
-	case kindScroll:
-		v := n.scroll
-		v.Style, v.Class, v.Ref = style, n.classes(), n.ref
+	case *scrollNode:
+		v := p.scroll
+		v.Style, v.Class, v.Ref = style, n.classes(), p.ref
 		n.elem.Set(v)
-	case kindInput:
-		v := n.input
-		v.Style, v.Class, v.Ref = style, n.classes(), n.ref
+	case *inputNode:
+		v := p.input
+		v.Style, v.Class, v.Ref = style, n.classes(), p.ref
 		n.elem.Set(v)
-	case kindImage:
-		v := n.image
-		v.Style, v.Class, v.Ref = style, n.classes(), n.ref
+	case *imageNode:
+		v := p.image
+		v.Style, v.Class, v.Ref = style, n.classes(), p.ref
 		n.elem.Set(v)
 	}
 }

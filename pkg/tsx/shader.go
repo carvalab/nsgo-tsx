@@ -164,7 +164,7 @@ func shaderFace(p *props) core.Node {
 		Children:     p.children(),
 		OnPress:      p.onPress("onPress"),
 		OnLayout:     p.onLayout(),
-		Ref:          p.n.ref,
+		Ref:          p.n.coreRef(),
 		Label:        p.str("accessibilityLabel"),
 		TestID:       p.str("testID"),
 	}
@@ -185,7 +185,7 @@ func shaderEffectFace(p *props) core.Node {
 		StyleFunc:       p.styleFunc(),
 		Children:        p.children(),
 		OnLayout:        p.onLayout(),
-		Ref:             p.n.ref,
+		Ref:             p.n.coreRef(),
 		TestID:          p.str("testID"),
 	}
 }
@@ -205,7 +205,7 @@ func shaderTransitionFace(p *props) core.Node {
 		StyleFunc:       p.styleFunc(),
 		Children:        p.children(),
 		OnLayout:        p.onLayout(),
-		Ref:             p.n.ref,
+		Ref:             p.n.coreRef(),
 		TestID:          p.str("testID"),
 	}
 }

@@ -54,8 +54,10 @@ var serviceExports = []export{
 		return js.Undefined()
 	}),
 	fn("setAccessibilityFocus", func(r *runtime, call js.FunctionCall) js.Value {
-		if n := r.nodeOf(arg(call, 0)); n != nil && n.ref != nil {
-			n.ref.SetAccessibilityFocus()
+		if n := r.nodeOf(arg(call, 0)); n != nil {
+			if ref := n.coreRef(); ref != nil {
+				ref.SetAccessibilityFocus()
+			}
 		}
 		return js.Undefined()
 	}),
@@ -634,7 +636,7 @@ func (r *runtime) nativeComponent(call js.FunctionCall) js.Value {
 			StyleFunc: p.style,
 			OnPress:   p.onPress("onPress"),
 			OnLayout:  p.onLayout(),
-			Ref:       p.n.ref,
+			Ref:       p.n.coreRef(),
 			Label:     p.str("accessibilityLabel"),
 			TestID:    p.str("testID"),
 		}

@@ -1277,8 +1277,8 @@ func (b *isolatedBridge) applyOps(list []any) {
 			id := mapInt(op, "id")
 			if nd := b.nodes[id]; nd != nil && nd.kind == kindRaw {
 				text := mapStr(op, "text")
-				if nd.raw != text {
-					nd.raw = text
+				if raw := nd.props.(*rawText); raw.text != text {
+					raw.text = text
 					if nd.parent != nil {
 						r.textChanged(nd.parent)
 					}

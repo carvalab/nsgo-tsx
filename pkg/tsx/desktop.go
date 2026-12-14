@@ -169,12 +169,12 @@ func titleBarFace(p *props) core.Node {
 		ClassFunc: p.classFunc(),
 		Children:  p.children(),
 		TestID:    p.str("testID"),
-		Ref:       p.n.ref,
+		Ref:       p.n.coreRef(),
 		Desktop:   core.DesktopViewProps{WindowDrag: core.WindowDragOn},
 		OnLayout: func(core.Bounds) {
 			// Where the bar is in the window, which its frame in its parent
 			// does not say.
-			if b, ok := p.n.ref.Bounds(); ok {
+			if b, ok := p.n.coreRef().Bounds(); ok {
 				place.Set(b)
 			}
 		},

@@ -145,8 +145,8 @@ func plotOwner(p *props) *props {
 		return p
 	}
 	for n := p.n.parent; n != nil; n = n.parent {
-		if n.kind == kindFace && n.name == "Plot" {
-			return n.props
+		if fn := n.fn(); fn != nil && fn.name == "Plot" {
+			return fn.props
 		}
 	}
 	return p

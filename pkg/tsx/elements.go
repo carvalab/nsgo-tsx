@@ -45,10 +45,10 @@ func overlayFace(p *props) core.Node {
 		Label:         p.str("accessibilityLabel"),
 		TestID:        p.str("testID"),
 	}
-	switch a := p.get("anchor"); {
-	case r.nodeOf(a) != nil:
-		o.Anchor = r.nodeOf(a).ref
-	case defined(a):
+	a := p.get("anchor")
+	if n := r.nodeOf(a); n != nil {
+		o.Anchor = n.coreRef()
+	} else if defined(a) {
 		o.AnchorBounds = func() core.Bounds { return r.anchorBounds(p.get("anchor")) }
 	}
 	if h := p.handler("onPressOutside"); h != nil {
@@ -67,7 +67,7 @@ func overlayFace(p *props) core.Node {
 			h(e)
 		}
 	}
-	o.Ref = p.n.ref
+	o.Ref = p.n.coreRef()
 	return o
 }
 
@@ -121,7 +121,7 @@ func webViewFace(p *props) core.Node {
 		StyleFunc:           p.styleFunc(),
 		OnError:             p.onError("onError"),
 		OnLayout:            p.onLayout(),
-		Ref:                 p.n.ref,
+		Ref:                 p.n.coreRef(),
 		Label:               p.str("accessibilityLabel"),
 		TestID:              p.str("testID"),
 	}
@@ -217,7 +217,7 @@ func videoFace(p *props) core.Node {
 		OnError:          p.onError("onError"),
 		OnPress:          p.onPress("onPress"),
 		OnLayout:         p.onLayout(),
-		Ref:              p.n.ref,
+		Ref:              p.n.coreRef(),
 		Label:            p.str("accessibilityLabel"),
 		TestID:           p.str("testID"),
 	}
@@ -318,7 +318,7 @@ func listFace(p *props) core.Node {
 			}
 			return s
 		},
-		Ref:    p.n.ref,
+		Ref:    p.n.coreRef(),
 		TestID: p.str("testID"),
 	}
 	if c := p.get("contentOffset"); defined(c) {

@@ -155,7 +155,7 @@ func (r *runtime) navPage(call js.FunctionCall) js.Value {
 		obj = r.vm.NewObject()
 	}
 	n := r.newFaceNode("NavPage", nil, obj)
-	p := n.props
+	p := n.fn().props
 	o := r.vm.NewObject()
 	_ = o.SetSymbol(navKey, &page{build: func() base.NavPage {
 		s := base.NavPage{

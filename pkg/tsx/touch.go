@@ -25,9 +25,9 @@ var touchProps = map[string]bool{
 }
 
 // touches makes v's OnTouch and Responder from n's touch props.
-func (r *runtime) touches(n *node, v *core.View) {
+func (r *runtime) touches(s *styleProps, v *core.View) {
 	get := func(name string) js.Value {
-		if h := n.values[name]; isFunction(h) {
+		if h := s.values[name]; isFunction(h) {
 			return h
 		}
 		return nil

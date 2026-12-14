@@ -36,63 +36,68 @@ func (r *runtime) nodePrototype() *js.Object {
 
 // Focus focuses an <Input>.
 func (n *node) Focus() {
-	if n.ref != nil {
-		n.ref.Focus()
+	if ref := n.coreRef(); ref != nil {
+		ref.Focus()
 	}
 }
 
 // Blur unfocuses an <Input>.
 func (n *node) Blur() {
-	if n.ref != nil {
-		n.ref.Blur()
+	if ref := n.coreRef(); ref != nil {
+		ref.Blur()
 	}
 }
 
 // SetSelection selects start..end of an <Input>, a caret without end.
 func (n *node) SetSelection(start int, end js.Value) {
-	if n.ref == nil {
+	ref := n.coreRef()
+	if ref == nil {
 		return
 	}
 	e := start
 	if defined(end) {
 		e = int(end.ToInteger())
 	}
-	n.ref.SetSelection(start, e)
+	ref.SetSelection(start, e)
 }
 
 // Command calls command name of a native component with args.
 func (n *node) Command(name string, args js.Value) {
-	if n.ref == nil {
+	ref := n.coreRef()
+	if ref == nil {
 		return
 	}
 	var v any
 	if defined(args) {
 		v = args.Export()
 	}
-	n.ref.Command(name, v)
+	ref.Command(name, v)
 }
 
 // ScrollTo scrolls a <Scroll> or a List to { x, y, animated }.
 func (n *node) ScrollTo(options js.Value) {
-	if n.ref == nil {
+	ref := n.coreRef()
+	if ref == nil {
 		return
 	}
 	o := n.r.options(options)
-	n.ref.ScrollTo(core.Point{X: core.Points(o.float("x", 0)), Y: core.Points(o.float("y", 0))}, o.bool("animated", true))
+	ref.ScrollTo(core.Point{X: core.Points(o.float("x", 0)), Y: core.Points(o.float("y", 0))}, o.bool("animated", true))
 }
 
 // ScrollBy moves a <Scroll> or a List by { x, y } without stopping an active glide.
 func (n *node) ScrollBy(options js.Value) {
-	if n.ref == nil {
+	ref := n.coreRef()
+	if ref == nil {
 		return
 	}
 	o := n.r.options(options)
-	n.ref.ScrollBy(core.Point{X: core.Points(o.float("x", 0)), Y: core.Points(o.float("y", 0))})
+	ref.ScrollBy(core.Point{X: core.Points(o.float("x", 0)), Y: core.Points(o.float("y", 0))})
 }
 
 // ZoomTo zooms a zoomable <Scroll> to { scale, x, y, animated }.
 func (n *node) ZoomTo(options js.Value) {
-	if n.ref == nil {
+	ref := n.coreRef()
+	if ref == nil {
 		return
 	}
 	o := n.r.options(options)
@@ -100,12 +105,13 @@ func (n *node) ZoomTo(options js.Value) {
 	if o.has("x") || o.has("y") {
 		center = &core.Point{X: core.Points(o.float("x", 0)), Y: core.Points(o.float("y", 0))}
 	}
-	n.ref.ZoomTo(float32(o.float("scale", 1)), center, o.bool("animated", true))
+	ref.ZoomTo(float32(o.float("scale", 1)), center, o.bool("animated", true))
 }
 
 // ScrollToOffset scrolls a List to { offset } along its axis.
 func (n *node) ScrollToOffset(options js.Value) {
-	if n.ref == nil {
+	ref := n.coreRef()
+	if ref == nil {
 		return
 	}
 	o := n.r.options(options)
@@ -113,30 +119,32 @@ func (n *node) ScrollToOffset(options js.Value) {
 	if n.horizontal {
 		at = core.Point{X: at.Y}
 	}
-	n.ref.ScrollTo(at, o.bool("animated", true))
+	ref.ScrollTo(at, o.bool("animated", true))
 }
 
 // ScrollToIndex scrolls item { index } of a List into view, placed by
 // viewPosition and viewOffset.
 func (n *node) ScrollToIndex(options js.Value) {
-	if n.ref == nil {
+	ref := n.coreRef()
+	if ref == nil {
 		return
 	}
 	o := n.r.options(options)
-	n.ref.ScrollToIndexAt(int(o.float("index", 0)), float32(o.float("viewPosition", 0)),
+	ref.ScrollToIndexAt(int(o.float("index", 0)), float32(o.float("viewPosition", 0)),
 		core.Points(o.float("viewOffset", 0)), o.bool("animated", true))
 }
 
 // ScrollToEnd scrolls a <Scroll> or a List to its content's end.
 func (n *node) ScrollToEnd(options js.Value) {
-	if n.ref != nil {
-		n.ref.ScrollToEnd(n.r.options(options).bool("animated", true))
+	if ref := n.coreRef(); ref != nil {
+		ref.ScrollToEnd(n.r.options(options).bool("animated", true))
 	}
 }
 
 // Measure resolves with { bounds, pagePosition } once this turn's changes
 // are laid out, or null when the view is not in the tree.
 func (n *node) Measure() *js.Promise {
+	ref := n.coreRef()
 	p, resolve, _ := n.r.newPromise()
 	answer := func(frame, page core.Bounds, ok bool) {
 		n.r.inJS(func() {
@@ -150,61 +158,62 @@ func (n *node) Measure() *js.Promise {
 			_ = resolve(o)
 		})
 	}
-	if _, mounted := n.ref.Frame(); !mounted {
+	if _, mounted := ref.Frame(); !mounted {
 		// The node is not in the tree yet, as in its ref callback: ask
 		// once this turn ends.
-		n.r.cx.Post(func() { n.ref.Measure(answer) })
+		n.r.cx.Post(func() { ref.Measure(answer) })
 		return p
 	}
-	n.ref.Measure(answer)
+	ref.Measure(answer)
 	return p
 }
 
 // Reload reloads a WebView's page.
 func (n *node) Reload() {
-	if n.ref != nil {
-		n.ref.Reload()
+	if ref := n.coreRef(); ref != nil {
+		ref.Reload()
 	}
 }
 
 // GoBack goes back in a WebView's history.
 func (n *node) GoBack() {
-	if n.ref != nil {
-		n.ref.GoBack()
+	if ref := n.coreRef(); ref != nil {
+		ref.GoBack()
 	}
 }
 
 // GoForward goes forward in a WebView's history.
 func (n *node) GoForward() {
-	if n.ref != nil {
-		n.ref.GoForward()
+	if ref := n.coreRef(); ref != nil {
+		ref.GoForward()
 	}
 }
 
 // StopLoading stops a WebView loading.
 func (n *node) StopLoading() {
-	if n.ref != nil {
-		n.ref.StopLoading()
+	if ref := n.coreRef(); ref != nil {
+		ref.StopLoading()
 	}
 }
 
 // InjectJavaScript runs script in a WebView's page.
 func (n *node) InjectJavaScript(script string) {
-	if n.ref != nil {
-		n.ref.InjectJavaScript(script)
+	if ref := n.coreRef(); ref != nil {
+		ref.InjectJavaScript(script)
 	}
 }
 
 // PostMessage sends data to a WebView's page.
 func (n *node) PostMessage(data string) {
-	if n.ref != nil {
-		n.ref.PostMessage(data)
+	if ref := n.coreRef(); ref != nil {
+		ref.PostMessage(data)
 	}
 }
 
 // SendInput gives a WebView's page input as the user's own: { type: "click", x, y, button?, clicks? }, { type: "text", text }, { type: "key", key }, { type: "move", x, y }, { type: "down", x, y, button? }, { type: "up", x, y, button? } or { type: "wheel", x, y, deltaX?, deltaY? }, each with modifiers? as a Modifiers.
 func (n *node) SendInput(input js.Value) {
-	if n.ref == nil {
+	ref := n.coreRef()
+	if ref == nil {
 		return
 	}
 	o := opts{}
@@ -242,13 +251,13 @@ func (n *node) SendInput(input js.Value) {
 		mods := opts{m}
 		in.Modifiers = core.Modifiers{Control: mods.bool("control", false), Alt: mods.bool("alt", false), Shift: mods.bool("shift", false), Platform: mods.bool("platform", false)}
 	}
-	n.ref.SendInput(in)
+	ref.SendInput(in)
 }
 
 // Seek jumps a Video to seconds.
 func (n *node) Seek(seconds float64) {
-	if n.ref != nil {
-		n.ref.Seek(time.Duration(seconds * float64(time.Second)))
+	if ref := n.coreRef(); ref != nil {
+		ref.Seek(time.Duration(seconds * float64(time.Second)))
 	}
 }
 

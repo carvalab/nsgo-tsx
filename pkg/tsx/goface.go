@@ -516,7 +516,7 @@ func registerPart(module, name string, zero any, opts ...Option) {
 				obj = r.vm.NewObject()
 			}
 			n := r.newFaceNode(name, nil, obj)
-			p := n.props
+			p := n.fn().props
 			o := r.vm.NewObject()
 			_ = o.SetSymbol(partKey, &part{t: t, build: func() reflect.Value {
 				once.Do(func() { fields = planFields(t, spec) })
@@ -753,14 +753,14 @@ func planFields(t reflect.Type, spec *faceSpec) []field {
 				}
 			}
 		case ft == refType && name == "Ref":
-			plan.set = func(p *props, v reflect.Value) { v.Set(reflect.ValueOf(p.n.ref)) }
+			plan.set = func(p *props, v reflect.Value) { v.Set(reflect.ValueOf(p.n.coreRef())) }
 		case ft == refType && name == primaryRef(t):
 			// A component without a Ref field gives its first ref, such as a Slider's ThumbRef or a Tree's ListRef, the node's ref unless the app passes one.
 			plan.set = func(p *props, v reflect.Value) {
 				if x := p.get(prop); defined(x) {
 					v.Set(p.r.decode(x, ft))
 				} else {
-					v.Set(reflect.ValueOf(p.n.ref))
+					v.Set(reflect.ValueOf(p.n.coreRef()))
 				}
 			}
 		case name == "Ref" && ft.Kind() == reflect.Pointer && ft.Elem().Kind() == reflect.Struct:

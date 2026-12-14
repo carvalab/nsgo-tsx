@@ -23,6 +23,15 @@ var controlEnums = []Option{
 	Enum(map[string]base.ScrollbarMode{"scrolling": base.ScrollbarScrolling, "hover": base.ScrollbarHover,
 		"always": base.ScrollbarAlways}),
 	Enum(map[string]base.ScrollbarEntrance{"fade": base.ScrollbarFade, "slideAndFade": base.ScrollbarSlideAndFade}),
+	Enum(map[string]base.EmojiCategory{"smileys": base.EmojiSmileys, "people": base.EmojiPeople, "animals": base.EmojiAnimals,
+		"food": base.EmojiFood, "travel": base.EmojiTravel, "activities": base.EmojiActivities, "objects": base.EmojiObjects,
+		"symbols": base.EmojiSymbols, "flags": base.EmojiFlags, "recent": base.EmojiRecent}),
+	Enum(map[string]base.EmojiSkinTone{"default": base.SkinToneDefault, "light": base.SkinToneLight,
+		"mediumLight": base.SkinToneMediumLight, "medium": base.SkinToneMedium, "mediumDark": base.SkinToneMediumDark,
+		"dark": base.SkinToneDark}),
+	Enum(map[string]base.SwipeSide{"closed": base.SwipeClosed, "leading": base.SwipeLeading, "trailing": base.SwipeTrailing}),
+	Enum(map[string]base.SwipeActionRole{"default": base.SwipeActionDefault, "destructive": base.SwipeActionDestructive}),
+	Enum(map[string]base.Presentation{"popup": base.PresentPopup, "sheet": base.PresentSheet}),
 	Rename("StartLabel", "startAccessibilityLabel"), Rename("PreviousLabel", "previousAccessibilityLabel"),
 	Rename("NextLabel", "nextAccessibilityLabel"), Rename("OverflowLabel", "overflowAccessibilityLabel"),
 }
@@ -35,6 +44,7 @@ func init() {
 	Optional[base.ScrollbarLook]("Class", "Style", "ThumbClass", "ThumbStyle", "Label")
 	Fields[base.ScrollbarLook](map[string]string{"Label": "accessibilityLabel"})
 	Optional[base.ScrollbarTheme]("Mode", "Motion", "MinThumbLength", "Vertical", "Horizontal")
+	Optional[core.PanActivation]("ActiveOffsetX", "ActiveOffsetY", "FailOffsetX", "FailOffsetY")
 	Fields[base.PaginationItem](map[string]string{})
 	options := func(extra ...Option) []Option {
 		return append(append([]Option{SandboxSafe()}, controlEnums...), extra...)
@@ -112,6 +122,7 @@ func init() {
 	Register("nsgo/base", map[string]core.Node{"EmojiPicker": base.EmojiPicker{}}, options(
 		Event("OnQueryChange", "query"), Event("OnCategoryChange", "category"), Event("OnSkinToneChange", "tone"),
 		Event("OnSelect", "emoji"), Event("OnHighlightChange", "emoji"),
+		Rename("NoCategories", "showCategories"), Rename("NoSkinTone", "showSkinTone"),
 		// The search field is a core.Input, which JS has no value of.
 		Omit("SearchField"))...)
 	Register("nsgo/base", map[string]core.Node{"SwipeActions": base.SwipeActions{}}, options(
@@ -119,8 +130,8 @@ func init() {
 		// A group coordinates the rows' state in Go.
 		Omit("Group"))...)
 	Register("nsgo/base", map[string]core.Node{"FloatingWindow": base.FloatingWindow{}}, options(
-		// A stack keeps the windows' z-order and offsets in Go.
-		Omit("Stack"))...)
+		// A stack keeps the windows' z-order and offsets in Go; Content takes a handle of Go pan and position callbacks.
+		Omit("Stack", "Content"))...)
 	Shape("SliderValue", `export type SliderValue = number | [number, number];`, func(base.SliderValue) map[string]any { return nil }, nil)
 }
 

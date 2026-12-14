@@ -165,6 +165,10 @@ var enums = []tsx.Option{
 	tsx.Enum(map[string]commitgraph.RefKind{"branch": commitgraph.RefBranch, "remote": commitgraph.RefRemote, "tag": commitgraph.RefTag, "head": commitgraph.RefHead}),
 	tsx.Enum(map[string]uiflow.Direction{"top-to-bottom": uiflow.TopToBottom, "left-to-right": uiflow.LeftToRight}),
 	tsx.Enum(map[string]uiflow.CardVariant{"default": uiflow.CardDefault, "accent": uiflow.CardAccent}),
+	tsx.Enum(map[string]ui.SwipeActionVariant{"neutral": ui.SwipeActionNeutral, "accent": ui.SwipeActionAccent,
+		"success": ui.SwipeActionSuccess, "warn": ui.SwipeActionWarn, "danger": ui.SwipeActionDanger}),
+	tsx.Enum(map[string]ui.FormRowVariant{"default": ui.FormRowDefault, "accent": ui.FormRowAccent, "danger": ui.FormRowDanger}),
+	tsx.Enum(map[string]ui.SidebarButtonVariant{"plain": ui.SidebarButtonPlain, "field": ui.SidebarButtonField}),
 }
 
 // options are enums with what one Register adds, for sandboxes too.
@@ -268,14 +272,13 @@ func registerMoreControls(module string, openReason tsx.Option) {
 	tsx.Register(module, map[string]core.Node{"EmojiPicker": ui.EmojiPicker{}}, options(
 		tsx.Event("OnQueryChange", "query"), tsx.Event("OnCategoryChange", "category"), tsx.Event("OnSkinToneChange", "tone"),
 		tsx.Event("OnSelect", "emoji"), tsx.Event("OnHighlightChange", "emoji"),
-		// The search field is a core.Input, which JS has no value of.
-		tsx.Omit("SearchField"))...)
+		tsx.Rename("NoCategories", "showCategories"), tsx.Rename("NoSkinTone", "showSkinTone"))...)
 	tsx.Register(module, map[string]core.Node{"SwipeActions": ui.SwipeActions{}}, options(
 		tsx.Event("OnOpenChange", "side"), tsx.Rename("Child", "children"),
 		// A group coordinates the rows' state in Go.
 		tsx.Omit("Group"))...)
 	tsx.Register(module, map[string]core.Node{"SettingsDialog": ui.SettingsDialog{}}, options(openReason)...)
-	tsx.Register(module, map[string]core.Node{"FormField": ui.FormField{}}, options()...)
+	tsx.Register(module, map[string]core.Node{"FormField": FormField{}}, options(tsx.Event("OnChange", "value"), tsx.Event("OnSubmit", "text"))...)
 	tsx.Register(module, map[string]core.Node{"FormRow": ui.FormRow{}}, options()...)
 	tsx.Register(module, map[string]core.Node{"FormSection": ui.FormSection{}}, options(
 		// It reads the rows Go renders, which JS has none of.
@@ -335,4 +338,22 @@ func (t TabShell) Render(*core.Scope) core.Node {
 			Content: func(*core.Scope) core.Node { return tab.Content }}
 	}
 	return ui.TabShell{Tabs: tabs, Selected: t.Selected, OnChange: t.OnChange, Edge: t.Edge, EdgeFunc: t.EdgeFunc, Label: t.Label, LabelFunc: t.LabelFunc, TestID: t.TestID}
+}
+
+// formInput is base.Input without its internal mountIn method, so embedding it
+// promotes its fields onto FormField without bypassing FormField.Render.
+type formInput base.Input
+
+// FormField is ui.FormField with its Input's fields as props on the element.
+type FormField struct {
+	Title string
+	formInput
+}
+
+// Render implements core.Node.
+func (f FormField) Render(*core.Scope) core.Node {
+	in := base.Input(f.formInput)
+	testID := in.TestID
+	in.TestID = ""
+	return ui.FormField{Title: f.Title, Input: in, TestID: testID}
 }

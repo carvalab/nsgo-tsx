@@ -52,7 +52,8 @@ type roundTrip Fetcher
 
 func (f roundTrip) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
 
-// runProgram runs program, which defines globals with the natives it is called with, and is what defines them.
+// runProgram runs program with natives and returns the object it gives back, or nil for a program that only defines
+// globals.
 func runProgram(vm *js.Runtime, program *js.Program, natives *js.Object) (*js.Object, error) {
 	v, err := vm.RunProgram(program)
 	if err != nil {
@@ -80,10 +81,15 @@ func InstallWeb(vm *js.Runtime, now func() float64) error {
 	if _, err := runProgram(vm, webProgram, natives); err != nil {
 		return err
 	}
+	return installIntl(vm, (&runtime{vm: vm}).intlNatives())
+}
+
+// installIntl defines Intl's globals in vm, on natives, where the engine has none of its own.
+func installIntl(vm *js.Runtime, natives *js.Object) error {
 	if js.Properties().HasNativeIntl {
 		return nil
 	}
-	_, err := runProgram(vm, intlProgram, (&runtime{vm: vm}).intlNatives())
+	_, err := runProgram(vm, intlProgram, natives)
 	return err
 }
 
@@ -96,10 +102,7 @@ func (r *runtime) installWeb() {
 	if web != nil {
 		r.web = web
 	}
-	if js.Properties().HasNativeIntl {
-		return
-	}
-	if _, err := runProgram(r.vm, intlProgram, r.intlNatives()); err != nil {
+	if err := installIntl(r.vm, r.intlNatives()); err != nil {
 		panic(err)
 	}
 }
@@ -304,12 +307,17 @@ func testFetch(vm *js.Runtime, call js.FunctionCall) js.Value {
 	target := arg(call, 0).String()
 	noop := vm.ToValue(func(js.FunctionCall) js.Value { return js.Undefined() })
 	if strings.HasPrefix(target, "data:") {
-		if res, err := fetchData(target); err == nil {
-			if done, ok := js.AssertFunction(arg(call, 5)); ok {
-				_, _ = done(js.Undefined(), responseObject(vm, res))
+		res, err := fetchData(target)
+		if err != nil {
+			if fail, ok := js.AssertFunction(arg(call, 6)); ok {
+				_, _ = fail(js.Undefined(), vm.NewTypeError("nsgo/test: %s", err))
 			}
 			return noop
 		}
+		if done, ok := js.AssertFunction(arg(call, 5)); ok {
+			_, _ = done(js.Undefined(), responseObject(vm, res))
+		}
+		return noop
 	}
 	if fail, ok := js.AssertFunction(arg(call, 6)); ok {
 		_, _ = fail(js.Undefined(), vm.NewTypeError("nsgo/test: a test file's realm has no network: %s %s",

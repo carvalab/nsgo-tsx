@@ -1,10 +1,12 @@
 package tsx_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo-tsx/pkg/tsx"
+	"github.com/nsgo-dev/nsgo/core"
 )
 
 // base's and ui's emoji pickers and swipe rows mount, and their events and
@@ -16,7 +18,7 @@ import { EmojiPicker as UIEmojiPicker, SwipeActions as UISwipeActions } from "ns
 function App() {
 	const query = signal(""), picked = signal("none");
 	return <View>
-		<EmojiPicker testID="base-picker" skinTone="default" categories={["smileys", "people"]} onQueryChange={({ query }) => query && picked.set(query)} onSelect={({ emoji }) => picked.set(emoji.emoji)} />
+		<EmojiPicker testID="base-picker" skinTone="default" categories={["smileys", "people"]} onQueryChange={({ query }) => query && picked.set(query)} onSelect={({ emoji }) => picked.set(emoji.emoji + " " + emoji.name)} />
 		<UIEmojiPicker testID="ui-picker" skinTone="default" showCategories={false} showSkinTone={false} onSelect={({ emoji }) => picked.set(emoji.name)} />
 		<SwipeActions testID="base-swipe" open="closed" trailing={[{ label: "Delete", role: "destructive" }]}><Text>base row</Text></SwipeActions>
 		<UISwipeActions testID="ui-swipe" open="closed" trailing={[{ label: "Delete", variant: "danger" }]}><Text>ui row</Text></UISwipeActions>
@@ -34,6 +36,13 @@ mount(App);`)
 		if !app.Exists("text:" + want) {
 			t.Errorf("no %q among %q", want, app.Texts())
 		}
+	}
+	// Pressing an emoji reports it as { emoji }: the field's name is NSH's
+	// (website/elements/emoji-picker.md), the value is Go's Emoji, not the
+	// { emoji, base, skinTone, label } object NSH passes.
+	app.Press("id:base-picker >> text:😀 >> nth=1")
+	if !slices.Contains(app.Texts(), " 😀 grinning face") {
+		t.Errorf("after the press %q", app.Texts())
 	}
 	decls := tsx.Declarations()
 	baseDecls := decls["types/nsgo/base.d.ts"]
@@ -78,6 +87,36 @@ mount(App);`)
 	}
 }
 
+// The skin tones carry names, as NSH's prop does, so an app writes one string
+// and not a number.
+func TestEmojiSkinTonesAreNamed(t *testing.T) {
+	decls := tsx.Declarations()["types/nsgo/base.d.ts"]
+	_, union, ok := strings.Cut(decls, "export type EmojiSkinTone = ")
+	if !ok {
+		t.Fatal("no EmojiSkinTone in nsgo/base's declarations")
+	}
+	union, _, _ = strings.Cut(union, "\n")
+	for _, name := range []string{"default", "light", "mediumLight", "medium", "mediumDark", "dark"} {
+		if !strings.Contains(union, `"`+name+`"`) {
+			t.Errorf("EmojiSkinTone has no %q: %s", name, union)
+		}
+	}
+}
+
+// A SettingsDialog without content draws nothing: ui's SettingsDialog calls
+// its Content field without a nil check.
+func TestSettingsDialogWithoutContent(t *testing.T) {
+	app := run(t, `import { mount } from "nsgo";
+import { SettingsDialog } from "nsgo/ui";
+function App() {
+	return <SettingsDialog testID="empty" open={true} content={undefined} />;
+}
+mount(App);`)
+	if !app.Exists("id:empty") {
+		t.Errorf("no dialog among %q", app.Texts())
+	}
+}
+
 // ui's forms, its sidebar button and its stacking views mount, and presses and
 // input reach Go.
 func TestFormControlsFromTSX(t *testing.T) {
@@ -118,16 +157,26 @@ mount(App);`)
 // A FloatingWindow mounts with its header and children, without exposing the
 // Go-only FloatingWindowHandle.
 func TestFloatingWindowFromTSX(t *testing.T) {
-	app := run(t, `import { mount, Text } from "nsgo";
+	app := run(t, `import { mount, signal, Text } from "nsgo";
 import { FloatingWindow } from "nsgo/base";
 function App() {
-	return <FloatingWindow testID="window" panActivation={{ activeOffsetX: 4 }} header={<Text>title</Text>}>
-		<Text>inside</Text>
+	const drag = signal("");
+	return <FloatingWindow testID="window" panActivation={{ activeOffsetX: 4 }} header={<Text testID="bar">title</Text>}
+		onDragStart={({ offset }) => drag.set(drag() + " start " + offset.x + "," + offset.y)}
+		onDrag={({ offset }) => drag.set(drag() + " move " + offset.x + "," + offset.y)}
+		onDragEnd={({ offset }) => drag.set(drag() + " end " + offset.x + "," + offset.y)}>
+		<Text>{() => "inside" + drag()}</Text>
 	</FloatingWindow>;
 }
 mount(App);`)
-	if !app.Exists("id:window") || !app.Exists("text:title") || !app.Exists("text:inside") {
-		t.Errorf("texts %q", app.Texts())
+	if !app.Exists("id:window") || !app.Exists("text:title") {
+		t.Fatalf("texts %q", app.Texts())
+	}
+	app.Drag("id:bar", core.Point{X: 30, Y: 0}, core.Point{X: 60, Y: 10})
+	if !slices.ContainsFunc(app.Texts(), func(text string) bool {
+		return strings.HasPrefix(text, "inside start ") && strings.Contains(text, " move ") && strings.Contains(text, " end ")
+	}) {
+		t.Errorf("the drag reported %q", app.Texts())
 	}
 	baseDecls := tsx.Declarations()["types/nsgo/base.d.ts"]
 	for _, unwanted := range []string{"FloatingWindowHandle", "CorePanEvent"} {

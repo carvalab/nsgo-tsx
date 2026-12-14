@@ -39,9 +39,20 @@ func exportedValues(decls string) []string {
 	return out
 }
 
+// declaredNames are the values module's declarations export, by name.
+func declaredNames(module string) map[string]bool {
+	out := map[string]bool{}
+	for _, name := range exportedValues(tsx.Declarations()["types/"+module+".d.ts"]) {
+		out[name] = true
+	}
+	return out
+}
+
 // What each module exports at run time is what its declarations say, both
-// ways: a value registered without a declaration, or declared without being
-// registered, fails as NSH's declarations_match_the_modules does.
+// ways, as NSH's declarations_match_the_modules does. The generated .d.ts come
+// from the same registry, so what this guards is the hand-written
+// pkg/types/*.d.ts; a control kept from the registry is
+// TestEveryBaseAndUIControlIsRegisteredOrExcluded's to catch.
 func TestDeclarationsMatchTheModules(t *testing.T) {
 	app := run(t, `import { mount, Text } from "nsgo";
 import * as a from "nsgo/base";
@@ -66,12 +77,8 @@ mount(App);`)
 			exported[line] = true
 		}
 	}
-	declarations := tsx.Declarations()
 	for _, module := range parityModules {
-		declared := map[string]bool{}
-		for _, name := range exportedValues(declarations["types/"+module+".d.ts"]) {
-			declared[name] = true
-		}
+		declared := declaredNames(module)
 		for name := range declared {
 			if !exported[module+"."+name] {
 				t.Errorf("%s.%s is declared but the module does not export it", module, name)
@@ -82,8 +89,8 @@ mount(App);`)
 			if !ok || declared[short] {
 				continue
 			}
-			// A namespace's default export and the parts a test registers
-			// declare nothing.
+			// A namespace's default export declares nothing, and neither
+			// does HiddenPart, the part registry_test.go registers.
 			if short == "default" || short == "HiddenPart" {
 				continue
 			}
@@ -92,9 +99,13 @@ mount(App);`)
 	}
 }
 
-// excludedControls are NSGo's controls that TSX does not register, by
-// package and name, each with why: a part of another component, or a value
-// JS has no way to give.
+// moduleOf is the TSX module each NSGo package's controls appear in.
+var moduleOf = map[string]string{"github.com/nsgo-dev/nsgo/base": "nsgo/base",
+	"github.com/nsgo-dev/nsgo/ui": "nsgo/ui"}
+
+// excludedControls are the controls of nsgo/base and nsgo/ui that TSX does
+// not register, by package and name, each with why: a part of another
+// component, or a value JS has no way to give.
 var excludedControls = map[string]map[string]string{
 	"github.com/nsgo-dev/nsgo/base": {
 		"ColorChannels":     "a part of ColorPicker: it reads the picker's state from the scope (colorStateOf), so it shows nowhere else, and NSH exports no such part (website/modules/nsh-base.md:30, the nsh/base imports)",
@@ -113,18 +124,14 @@ var excludedControls = map[string]map[string]string{
 	},
 }
 
-// TestEveryControlIsRegisteredOrExcluded holds nsgo/base and nsgo/ui to TSX:
+// TestEveryBaseAndUIControlIsRegisteredOrExcluded holds nsgo/base and nsgo/ui to TSX:
 // each exported control that implements core.Node is registered for TSX or
 // listed in excludedControls with why. It reads the packages' source, as Go
 // cannot list a package's types at run time.
-func TestEveryControlIsRegisteredOrExcluded(t *testing.T) {
-	declarations := tsx.Declarations()
+func TestEveryBaseAndUIControlIsRegisteredOrExcluded(t *testing.T) {
 	for pkg, exclusions := range excludedControls {
-		module := "nsgo/" + pkg[strings.LastIndexByte(pkg, '/')+1:]
-		declared := map[string]bool{}
-		for _, name := range exportedValues(declarations["types/"+module+".d.ts"]) {
-			declared[name] = true
-		}
+		module := moduleOf[pkg]
+		declared := declaredNames(module)
 		used := map[string]bool{}
 		for _, name := range renderTypes(t, pkg) {
 			switch {
@@ -191,11 +198,6 @@ func returnsNode(fn *ast.FuncDecl) bool {
 	if results == nil || len(results.List) == 0 {
 		return false
 	}
-	switch t := results.List[0].Type.(type) {
-	case *ast.SelectorExpr:
-		return t.Sel.Name == "Node"
-	case *ast.Ident:
-		return t.Name == "Node"
-	}
-	return false
+	sel, ok := results.List[0].Type.(*ast.SelectorExpr)
+	return ok && sel.Sel.Name == "Node"
 }

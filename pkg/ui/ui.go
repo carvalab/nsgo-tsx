@@ -254,10 +254,34 @@ func init() {
 	tsx.Register(module, map[string]core.Node{"Tree": Tree{}}, options(tsx.Event("OnSelectedChange", "selected"), tsx.Event("OnActivate", "id"))...)
 	tsx.Register(module, map[string]core.Node{"Toasts": Toasts{}}, options()...)
 	tsx.Register(module, map[string]core.Node{"TabShell": TabShell{}}, options(tsx.Event("OnChange", "index"))...)
+	registerMoreControls(module, openReason)
 	tsx.RegisterFunctions(module, map[string]any{
 		"setAdapt": ui.SetAdapt,
 		"adaptOf":  ui.AdaptOf,
 	})
+}
+
+// registerMoreControls registers ui's components that stand on their own but
+// were left out, each as it stands: what a Go value holds and JS cannot pass
+// in, as a form's rows' divider, is left out of its face.
+func registerMoreControls(module string, openReason tsx.Option) {
+	tsx.Register(module, map[string]core.Node{"EmojiPicker": ui.EmojiPicker{}}, options(
+		tsx.Event("OnQueryChange", "query"), tsx.Event("OnCategoryChange", "category"), tsx.Event("OnSkinToneChange", "tone"),
+		tsx.Event("OnSelect", "emoji"), tsx.Event("OnHighlightChange", "emoji"),
+		// The search field is a core.Input, which JS has no value of.
+		tsx.Omit("SearchField"))...)
+	tsx.Register(module, map[string]core.Node{"SwipeActions": ui.SwipeActions{}}, options(
+		tsx.Event("OnOpenChange", "side"), tsx.Rename("Child", "children"),
+		// A group coordinates the rows' state in Go.
+		tsx.Omit("Group"))...)
+	tsx.Register(module, map[string]core.Node{"SettingsDialog": ui.SettingsDialog{}}, options(openReason)...)
+	tsx.Register(module, map[string]core.Node{"FormField": ui.FormField{}}, options()...)
+	tsx.Register(module, map[string]core.Node{"FormRow": ui.FormRow{}}, options()...)
+	tsx.Register(module, map[string]core.Node{"FormSection": ui.FormSection{}}, options(
+		// It reads the rows Go renders, which JS has none of.
+		tsx.Omit("DividerInset"))...)
+	tsx.Register(module, map[string]core.Node{"SidebarButton": ui.SidebarButton{}}, options()...)
+	tsx.Register(module, map[string]core.Node{"HStack": ui.HStack{}, "Wrap": ui.Wrap{}}, options()...)
 }
 
 // Icon draws Name, Size points square in Color, the text's when nil.

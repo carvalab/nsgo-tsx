@@ -279,6 +279,8 @@ nsgo/base.Dialog
 nsgo/base.DiffView
 nsgo/base.DockArea
 nsgo/base.Editor
+nsgo/base.EmojiPicker
+nsgo/base.FloatingWindow
 nsgo/base.HoverCard
 nsgo/base.Input
 nsgo/base.Link
@@ -307,6 +309,7 @@ nsgo/base.Select
 nsgo/base.Sheet
 nsgo/base.Slider
 nsgo/base.Submenu
+nsgo/base.SwipeActions
 nsgo/base.Switch
 nsgo/base.Tab
 nsgo/base.Table
@@ -375,9 +378,14 @@ nsgo/ui.Dialog
 nsgo/ui.DiffView
 nsgo/ui.DockArea
 nsgo/ui.DockTabLabel
+nsgo/ui.EmojiPicker
 nsgo/ui.Field
 nsgo/ui.Flow
 nsgo/ui.FlowCard
+nsgo/ui.FormField
+nsgo/ui.FormRow
+nsgo/ui.FormSection
+nsgo/ui.HStack
 nsgo/ui.HoldToConfirm
 nsgo/ui.HoverCard
 nsgo/ui.Icon
@@ -407,8 +415,10 @@ nsgo/ui.ResizablePanelGroup
 nsgo/ui.RichEditor
 nsgo/ui.ScrollView
 nsgo/ui.Select
+nsgo/ui.SettingsDialog
 nsgo/ui.Sheet
 nsgo/ui.Sidebar
+nsgo/ui.SidebarButton
 nsgo/ui.SidebarShell
 nsgo/ui.Skeleton
 nsgo/ui.SkeletonBlock
@@ -418,6 +428,7 @@ nsgo/ui.Spacer
 nsgo/ui.Spinner
 nsgo/ui.Stepper
 nsgo/ui.Submenu
+nsgo/ui.SwipeActions
 nsgo/ui.Switch
 nsgo/ui.TabShell
 nsgo/ui.Tabs
@@ -432,6 +443,7 @@ nsgo/ui.ToolbarGroup
 nsgo/ui.ToolbarSeparator
 nsgo/ui.Tooltip
 nsgo/ui.Tree
+nsgo/ui.Wrap
 nsgo/ui/chat.Actions
 nsgo/ui/chat.ActivityRow
 nsgo/ui/chat.Attachment

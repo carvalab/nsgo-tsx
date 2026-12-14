@@ -109,6 +109,18 @@ func init() {
 		}, "scroll?: ViewRef | null"))...)
 	// A theme restyles the whole window's scroll bars, not a sandbox's alone.
 	RegisterStatics("nsgo/base", "Scrollbar", map[string]any{"setTheme": base.SetScrollbarTheme})
+	Register("nsgo/base", map[string]core.Node{"EmojiPicker": base.EmojiPicker{}}, options(
+		Event("OnQueryChange", "query"), Event("OnCategoryChange", "category"), Event("OnSkinToneChange", "tone"),
+		Event("OnSelect", "emoji"), Event("OnHighlightChange", "emoji"),
+		// The search field is a core.Input, which JS has no value of.
+		Omit("SearchField"))...)
+	Register("nsgo/base", map[string]core.Node{"SwipeActions": base.SwipeActions{}}, options(
+		Event("OnOpenChange", "side"), Rename("Child", "children"),
+		// A group coordinates the rows' state in Go.
+		Omit("Group"))...)
+	Register("nsgo/base", map[string]core.Node{"FloatingWindow": base.FloatingWindow{}}, options(
+		// A stack keeps the windows' z-order and offsets in Go.
+		Omit("Stack"))...)
 	Shape("SliderValue", `export type SliderValue = number | [number, number];`, func(base.SliderValue) map[string]any { return nil }, nil)
 }
 

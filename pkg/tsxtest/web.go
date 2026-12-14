@@ -1,6 +1,7 @@
 package tsxtest
 
 import (
+	"math"
 	"time"
 
 	"github.com/nsgo-dev/nsgo-tsx/internal/js"
@@ -19,7 +20,10 @@ func installWeb(vm *js.Runtime) error {
 		return err
 	}
 	install, _ := js.AssertFunction(v)
-	natives := tsx.WebNatives(vm, func() int64 { return time.Now().UnixMilli() })
+	origin := time.Now()
+	natives := tsx.WebNatives(vm, func() float64 {
+		return math.Round(float64(time.Since(origin))/float64(time.Millisecond)*1024) / 1024
+	})
 	_, err = install(js.Undefined(), vm.GlobalObject(), natives)
 	return err
 }

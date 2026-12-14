@@ -58,9 +58,18 @@
         return i >= 0 && (used[i] = true);
       });
     }
-    if (a instanceof Error) return a.name === b.name && a.message === b.message && equal({ ...a }, { ...b });
+    if (a instanceof Error || b instanceof Error) {
+      return a instanceof Error && b instanceof Error && a.name === b.name && a.message === b.message && equal({ ...a }, { ...b });
+    }
+    if (Array.isArray(a)) {
+      if (a.length !== b.length) return false;
+      for (let i = 0; i < a.length; i++) {
+        if ((i in a) !== (i in b) || !equal(a[i], b[i])) return false;
+      }
+      return true;
+    }
     const ka = Object.keys(a), kb = Object.keys(b);
-    return ka.length === kb.length && ka.every((k) => equal(a[k], b[k]));
+    return ka.length === kb.length && ka.every((k) => Object.prototype.hasOwnProperty.call(b, k) && equal(a[k], b[k]));
   };
   // matches is toMatchObject (NSH's values.rs:105, :246): every key of want is in got, even as undefined, and
   // matches; a plain object matches as a subset in turn, an array item by item all of them, the rest as toEqual says.
@@ -70,8 +79,9 @@
     }
     if (!plain(want)) return equal(want, got);
     if (got === null || typeof got !== "object") return false;
-    const keys = Object.keys(got);
-    return Object.keys(want).every((k) => (got[k] !== undefined || keys.includes(k)) && matches(want[k], got[k]));
+    const gt = tag(got);
+    if (gt === "Array" || gt === "Date" || gt === "RegExp" || gt === "Map" || gt === "Set") return false;
+    return Object.keys(want).every((k) => k in got && matches(want[k], got[k]));
   };
   // wanted fails unless want is what toMatchObject takes: an object (NSH's module.rs:3695).
   const wanted = (want) => {
@@ -90,12 +100,16 @@
       },
       get rejects() {
         return {
+          get not() {
+            return expect(value, !negate).rejects;
+          },
           async toThrow(pattern) {
             try {
               await (typeof value === "function" ? value() : value);
             } catch (e) {
-              if (matched(String(e?.message ?? e), pattern)) return;
-              throw new Error(`expected a rejection matching ${show(pattern)}, got ${show(e?.message ?? e)}`);
+              const msg = String(e?.message ?? e);
+              if (matched(msg, pattern) !== negate) return;
+              throw new Error(`expected a rejection ${negate ? "not " : ""}matching ${show(pattern)}, got ${show(msg)}`);
             }
             throw new Error("expected a rejection");
           },
@@ -108,10 +122,10 @@
               rejected = true;
               error = e;
             }
-            if (rejected && matches(want, error)) return;
+            if (rejected && matches(want, error) !== negate) return;
             throw new Error(rejected
-              ? `expected the promise to reject with a value matching ${show(want)}; it rejected with ${show(error)}`
-              : `expected the promise to reject with a value matching ${show(want)}; it resolved`);
+              ? `expected the promise ${negate ? "not " : ""}to reject with a value matching ${show(want)}; it rejected with ${show(error)}`
+              : `expected the promise ${negate ? "not " : ""}to reject with a value matching ${show(want)}; it resolved`);
           },
         };
       },

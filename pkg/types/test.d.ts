@@ -210,6 +210,7 @@ export declare class Keyboard {
 /** The checks of what a promise rejects with. */
 export declare class Rejection {
   private constructor();
+  readonly not: Rejection;
   toThrow(message?: string | RegExp | null): Promise<void>;
   /** `toMatchObject` of the value it rejected with, an error's `name` and `message` among the properties. */
   toMatchObject(expected: object): Promise<void>;
@@ -217,6 +218,7 @@ export declare class Rejection {
 /** The checks of what a promise resolves to. */
 export declare class Resolution {
   private constructor();
+  readonly not: Resolution;
   /** `toMatchObject` of the value it resolved to. */
   toMatchObject(expected: object): Promise<void>;
 }

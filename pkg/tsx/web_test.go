@@ -2,6 +2,7 @@ package tsx
 
 import (
 	"testing"
+	"time"
 
 	"github.com/nsgo-dev/nsgo-tsx/internal/js"
 )
@@ -25,5 +26,26 @@ func TestABlobURLReachesItsBytesAsAnImageSource(t *testing.T) {
 	src := r.imageSource(r.vm.ToValue(url))
 	if src.URI != url || string(src.Data) != "png" {
 		t.Errorf("image source %q with %q bytes, want the blob's", src.URI, src.Data)
+	}
+}
+
+// TestWebNativesNowKeepsSubMillisecondPrecision verifies that webNatives's now callback
+// preserves r.millis's fractional milliseconds rather than truncating to an integer.
+func TestWebNativesNowKeepsSubMillisecondPrecision(t *testing.T) {
+	vm := js.New()
+	t.Cleanup(vm.Close)
+	origin := time.Unix(1000, 0)
+	r := &runtime{vm: vm, origin: origin}
+	want := r.millis(origin.Add(16_500 * time.Microsecond))
+	nowFn, ok := js.AssertFunction(WebNatives(vm, func() float64 { return want }).Get("now"))
+	if !ok {
+		t.Fatal("WebNatives has no now")
+	}
+	v, err := nowFn(js.Undefined())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := v.ToFloat(); got != want {
+		t.Errorf("now() = %v, want %v", got, want)
 	}
 }

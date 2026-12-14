@@ -54,7 +54,12 @@ test("toMatchObject takes a key the object has as undefined, and a Date, a Map, 
   // Another time of the same day, or its string, is not the Date.
   expect({ when }).not.toMatchObject({ when: new Date(6) });
   expect({ when }).not.toMatchObject({ when: "1970-01-01T00:00:00.005Z" });
+  expect({ when }).not.toMatchObject({ when: {} });
   expect({ tags: new Set(["x"]) }).not.toMatchObject({ tags: ["x"] });
+  expect({ tags: new Set(["x"]) }).not.toMatchObject({ tags: {} });
+  expect({ ids: new Map([["a", 1]]) }).not.toMatchObject({ ids: {} });
+  expect([1, 2]).not.toMatchObject({ 0: 1 });
+  expect({ a: undefined }).not.toEqual({ b: undefined });
   // An error's name is its own, as an error's is.
   expect(new TypeError("x")).toMatchObject({ name: "TypeError", message: "x" });
   expect(1).not.toMatchObject({ a: 1 });
@@ -67,12 +72,17 @@ test("toMatchObject takes a key the object has as undefined, and a Date, a Map, 
 test("rejects.toMatchObject and resolves.toMatchObject check what the promise gave", async () => {
   const refused = () => Promise.reject(Object.assign(new Error("no route"), { code: "ERR" }));
   await expect(refused()).rejects.toMatchObject({ name: "Error", message: "no route", code: "ERR" });
+  await expect(refused()).rejects.not.toMatchObject({ code: "other" });
   await expect(Promise.resolve({ id: 1, extra: true })).resolves.toMatchObject({ id: 1 });
   await expect(Promise.resolve({ id: 1 })).resolves.not.toMatchObject({ id: 2 });
   expect(await failed(expect(refused()).rejects.toMatchObject({ code: "other" }))).toBe(
     'expected the promise to reject with a value matching {"code":"other"}; it rejected with Error("no route")');
+  expect(await failed(expect(refused()).rejects.not.toMatchObject({ code: "ERR" }))).toBe(
+    'expected the promise not to reject with a value matching {"code":"ERR"}; it rejected with Error("no route")');
   expect(await failed(expect(Promise.resolve(1)).rejects.toMatchObject({ id: 1 }))).toBe(
     'expected the promise to reject with a value matching {"id":1}; it resolved');
+  expect(await failed(expect(Promise.resolve(1)).rejects.not.toMatchObject({ id: 1 }))).toBe(
+    'expected the promise not to reject with a value matching {"id":1}; it resolved');
   expect(await failed(expect(Promise.resolve({ id: 1 })).resolves.toMatchObject({ id: 2 })))
     .toBe('expected {"id":1} to match object {"id":2}');
   expect(await failed(expect(refused()).resolves.toMatchObject({ id: 1 })))

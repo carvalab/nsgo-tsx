@@ -93,7 +93,7 @@ func (r *runtime) pastedFile(f core.PastedFile) js.Value {
 // clock, the requests' answer and the blobs named by URL.
 type webRealm struct {
 	vm    *js.Runtime
-	now   func() int64
+	now   func() float64
 	fetch func(call js.FunctionCall) js.Value
 	// base is the URL a relative one resolves against, empty for none.
 	base string
@@ -108,7 +108,7 @@ func webNatives(realm *webRealm) *js.Object {
 	n := realm.vm.NewObject()
 	set := func(name string, f func(call js.FunctionCall) js.Value) { _ = n.Set(name, realm.vm.ToValue(f)) }
 	set("now", func(js.FunctionCall) js.Value {
-		return r.vm.ToValue(float64(r.now()))
+		return r.vm.ToValue(r.now())
 	})
 	set("utf8Encode", func(call js.FunctionCall) js.Value {
 		return r.encodeUTF8(arg(call, 0))
@@ -254,13 +254,13 @@ func webNatives(realm *webRealm) *js.Object {
 
 // webNatives are the natives of the app's own realm.
 func (r *runtime) webNatives() *js.Object {
-	return webNatives(&webRealm{vm: r.vm, now: func() int64 { return int64(r.millis(r.cx.Now())) }, fetch: r.fetch,
+	return webNatives(&webRealm{vm: r.vm, now: func() float64 { return r.millis(r.cx.Now()) }, fetch: r.fetch,
 		base: r.base, blobs: &r.blobs, seq: &r.blobSeq})
 }
 
 // WebNatives returns the natives web.js is called with, for a realm outside an app's runtime: a test
 // file's, which has no app clock and no network. nsgo-tsx's own packages define the web globals with it.
-func WebNatives(vm *js.Runtime, now func() int64) *js.Object {
+func WebNatives(vm *js.Runtime, now func() float64) *js.Object {
 	seq := new(int)
 	blobs := new(map[string]blobEntry)
 	return webNatives(&webRealm{vm: vm, now: now, blobs: blobs, seq: seq, fetch: func(call js.FunctionCall) js.Value {
@@ -281,17 +281,17 @@ type blobEntry struct {
 }
 
 // bytes reads an ArrayBuffer or a view of one.
-func (r *runtime) bytes(v js.Value) []byte { return bytesOf(r.vm, v) }
+func (r *runtime) bytes(v js.Value) []byte { return bytesOf(v) }
 
 // bytes, encodeUTF8 and urlParts are the same, for a realm outside a runtime.
-func (r *webRealm) bytes(v js.Value) []byte { return bytesOf(r.vm, v) }
+func (r *webRealm) bytes(v js.Value) []byte { return bytesOf(v) }
 func (r *webRealm) encodeUTF8(v js.Value) js.Value {
 	return r.vm.ToValue(r.vm.NewArrayBuffer([]byte(v.String())))
 }
 func (r *webRealm) urlParts(u *url.URL) *js.Object { return urlPartsOf(r.vm, u) }
 
-// bytesOf reads an ArrayBuffer or a view of one, in vm.
-func bytesOf(vm *js.Runtime, v js.Value) []byte {
+// bytesOf reads an ArrayBuffer or a view of one.
+func bytesOf(v js.Value) []byte {
 	switch x := v.Export().(type) {
 	case js.ArrayBuffer:
 		return x.Bytes()

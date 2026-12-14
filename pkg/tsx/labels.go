@@ -7,7 +7,7 @@ import (
 
 func (r *runtime) labelRef(v js.Value) *core.Ref {
 	if n := r.nodeOf(v); n != nil {
-		return n.ref
+		return n.coreRef()
 	}
 	return nil
 }

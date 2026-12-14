@@ -71,7 +71,8 @@ func TestShaderFacesHearTheirErrors(t *testing.T) {
 				r := newRuntime(cx.Child())
 				n := r.newFaceNode(name, hostFaces[strings.ToLower(name)], nil)
 				n.signal("source").Set(r.vm.ToValue("fn shade(uv: vec2f) -> vec4f { return vec4f(uv, 0, 1); }"))
-				err := onError(n.face(n.props))
+				fn := n.fn()
+				err := onError(fn.face(fn.props))
 				if err == nil {
 					t.Fatalf("%s hands the runtime no shader error", name)
 				}
@@ -87,7 +88,7 @@ func TestShaderFacesHearTheirErrors(t *testing.T) {
 			spec := r.vm.NewObject()
 			_ = spec.Set("source", "fn shade(uv: vec2f) -> vec4f { return vec4f(uv, 0, 1); }")
 			n.signal("transitionShader").Set(spec)
-			ts := n.props.transitionShader()
+			ts := n.fn().props.transitionShader()
 			if ts == nil || ts.OnError == nil {
 				t.Fatalf("TransitionShader hands the runtime no shader error: %+v", ts)
 			}

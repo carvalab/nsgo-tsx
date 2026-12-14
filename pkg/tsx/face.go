@@ -39,34 +39,37 @@ type props struct {
 // newFaceNode makes a node showing what f makes of props obj, or of the
 // props set on it when obj is nil.
 func (r *runtime) newFaceNode(name string, f face, obj *js.Object) *node {
-	n := &node{r: r, kind: kindFace, name: name, ref: &core.Ref{}, face: f,
-		elem: r.newCoreElement(r.cx, nil), content: r.newCoreElement(r.cx, nil)}
-	n.props = &props{r: r, n: n, obj: obj}
+	n := &node{r: r, kind: kindFace, elem: r.newCoreElement(r.cx, nil)}
+	fn := &faceNode{name: name, face: f, ref: &core.Ref{}, content: r.newCoreElement(r.cx, nil)}
+	n.props = fn
+	fn.props = &props{r: r, n: n, obj: obj}
 	if obj == nil {
-		n.signals = map[string]*core.Signal[js.Value]{}
+		fn.signals = map[string]*core.Signal[js.Value]{}
 	}
 	return n
 }
 
 // mountFace makes n's component, once.
 func (r *runtime) mountFace(n *node) {
-	if n.mounted {
+	fn := n.fn()
+	if fn.mounted {
 		return
 	}
-	n.mounted = true
-	p := n.props
+	fn.mounted = true
+	p := fn.props
 	n.elem.Mount(core.Dynamic(func(cx *core.Scope) core.Node {
 		p.cx = cx
-		return n.face(p)
+		return fn.face(p)
 	}))
 }
 
 // signal is a host tag's prop name, made unset on first use.
 func (n *node) signal(name string) *core.Signal[js.Value] {
-	s, ok := n.signals[name]
+	fn := n.fn()
+	s, ok := fn.signals[name]
 	if !ok {
 		s = core.NewSignalFunc[js.Value](n.r.cx, js.Undefined(), strictEquals)
-		n.signals[name] = s
+		fn.signals[name] = s
 	}
 	return s
 }
@@ -215,7 +218,7 @@ func (p *props) classFunc() func() string { return p.class }
 // where the component places them.
 func (p *props) children() []core.Node {
 	if p.obj == nil {
-		return []core.Node{p.n.content}
+		return []core.Node{p.n.fn().content}
 	}
 	return []core.Node{lazy{p.r, p.n, func() js.Value { return p.obj.Get("children") }}}
 }
@@ -267,8 +270,9 @@ func (f faceTooltip) Render(*core.Scope) core.Node { return f.n.elem }
 
 // Hint implements core.HintTooltip.
 func (f faceTooltip) Hint(cx *core.Scope, anchor *core.Ref) (core.Node, func(core.HintChange)) {
-	f.n.props.cx = cx
-	if h, ok := f.n.face(f.n.props).(core.HintTooltip); ok {
+	fn := f.n.fn()
+	fn.props.cx = cx
+	if h, ok := fn.face(fn.props).(core.HintTooltip); ok {
 		return h.Hint(cx, anchor)
 	}
 	f.n.r.mountFace(f.n)

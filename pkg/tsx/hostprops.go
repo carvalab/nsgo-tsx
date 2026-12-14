@@ -87,7 +87,8 @@ func (r *runtime) viewProp(p *core.View, name string, v js.Value) bool {
 	case "accessibilityLiveRegion":
 		p.LiveRegion = liveRegions[stringOf(v)]
 	case "tooltip":
-		if n := r.nodeOf(v); n != nil && n.kind == kindFace && n.name == "Tooltip" && n.face != nil {
+		n := r.nodeOf(v)
+		if fn := n.fn(); fn != nil && fn.name == "Tooltip" && fn.face != nil {
 			p.Tooltip = faceTooltip{n}
 		} else {
 			p.Tooltip = r.region(func() js.Value { return v })
@@ -230,9 +231,9 @@ func (r *runtime) viewProp(p *core.View, name string, v js.Value) bool {
 
 // gestures makes v's OnPan, OnPinch and OnRotation from n's gesture
 // props: a gesture's start and end, the moves driving animated values.
-func (r *runtime) gestures(n *node, v *core.View) {
+func (r *runtime) gestures(s *styleProps, v *core.View) {
 	get := func(name string) js.Value {
-		if h := n.values[name]; isFunction(h) {
+		if h := s.values[name]; isFunction(h) {
 			return h
 		}
 		return nil

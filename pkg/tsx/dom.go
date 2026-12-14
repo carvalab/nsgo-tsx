@@ -37,55 +37,134 @@ const (
 	kindRaw  // a raw text node
 )
 
-// node is a node of the renderer.
+// node is a node of the renderer: its links and JS object, and the props of
+// its kind, which props holds behind one pointer.
 type node struct {
 	r        *runtime
-	kind     kind
 	elem     *core.Element // nil for raw text
 	parent   *node
 	children []*node
 	obj      *js.Object
-	// The props of its kind; Style, Class and the states' styles come from
-	// the fields below.
-	view   core.View
-	text   core.Text
-	scroll core.Scroll
-	input  core.Input
-	image  core.Image
-	raw    string
+	// props are the props of the node's kind: *viewNode, *textNode,
+	// *scrollNode, *inputNode or *imageNode for a host element, *faceNode
+	// for a Go component, *rawText for raw text, nil for a region.
+	props any
+	kind  kind
+	// horizontal says a list's axis, for the node's methods.
+	horizontal bool
+}
+
+// styleProps are the style, classes and host props of an element node.
+type styleProps struct {
 	// style is the inline style; class and classList the classes; states
 	// the styles of states (activeStyle, ...) by prop name.
 	style            core.Style
-	class, classList string
 	states           map[string]core.Style
-	// ref names the view, for the node's methods; horizontal says a list's
-	// axis.
-	ref        *core.Ref
-	horizontal bool
+	class, classList string
+	// ref names the view, for the node's methods.
+	ref *core.Ref
 	// platform holds the keys each platform object (ios={{…}}) set, which
 	// are cleared when it no longer has them.
 	platform map[string][]string
 	// values are a host element's props as set, to make them again when
 	// one is unset.
 	values map[string]js.Value
+}
 
-	// A face node's: what makes its component, its props, the region
-	// element its children go in, and whether the component was made.
+// viewNode, textNode, scrollNode, inputNode and imageNode are the props of
+// a host element, by its kind.
+type viewNode struct {
+	styleProps
+	view core.View
+}
+
+type textNode struct {
+	styleProps
+	text core.Text
+}
+
+type scrollNode struct {
+	styleProps
+	scroll core.Scroll
+	// content is the view around a scroll view's content (contentStyle,
+	// contentClass), which scrolls with it and holds its children.
+	content      *core.Element
+	contentStyle core.Style
+	contentClass string
+}
+
+type inputNode struct {
+	styleProps
+	input core.Input
+}
+
+type imageNode struct {
+	styleProps
+	image core.Image
+}
+
+// faceNode are the props of a Go component's node: what makes its
+// component, its props, the region element its children go in, and whether
+// the component was made.
+type faceNode struct {
 	name    string
 	face    face
 	props   *props
 	signals map[string]*core.Signal[js.Value]
 	content *core.Element
 	mounted bool
-	// A scroll view's content view's (contentStyle, contentClass).
-	contentStyle core.Style
-	contentClass string
+	ref     *core.Ref
+}
+
+type rawText struct{ text string }
+
+// sp are the style, classes and host props of an element node; nil for a
+// face, raw text or a region.
+func (n *node) sp() *styleProps {
+	switch p := n.props.(type) {
+	case *viewNode:
+		return &p.styleProps
+	case *textNode:
+		return &p.styleProps
+	case *scrollNode:
+		return &p.styleProps
+	case *inputNode:
+		return &p.styleProps
+	case *imageNode:
+		return &p.styleProps
+	}
+	return nil
+}
+
+// fn are a face node's props; nil when n shows no Go component.
+func (n *node) fn() *faceNode {
+	if n == nil {
+		return nil
+	}
+	p, _ := n.props.(*faceNode)
+	return p
+}
+
+// coreRef is the node's core ref; nil for raw text and regions.
+func (n *node) coreRef() *core.Ref {
+	if s := n.sp(); s != nil {
+		return s.ref
+	}
+	if f := n.fn(); f != nil {
+		return f.ref
+	}
+	return nil
 }
 
 // box is the element n's children go in.
 func (n *node) box() *core.Element {
-	if n.content != nil {
-		return n.content
+	switch p := n.props.(type) {
+	case *scrollNode:
+		if p.content != nil {
+			return p.content
+		}
+	case *faceNode:
+		return p.content
 	}
 	return n.elem
 }
@@ -131,23 +210,34 @@ func (r *runtime) newElement(tag string) *node {
 	if f, ok := hostFaces[tag]; ok {
 		return r.newFaceNode(tag, f, nil)
 	}
-	n := &node{r: r, ref: &core.Ref{}}
+	n := &node{r: r}
+	ref := &core.Ref{}
 	switch tag {
 	case "view":
 		n.kind = kindView
-		n.elem = r.newCoreElement(r.cx, n.view)
+		p := &viewNode{styleProps: styleProps{ref: ref}}
+		n.props = p
+		n.elem = r.newCoreElement(r.cx, p.view)
 	case "text":
 		n.kind = kindText
-		n.elem = r.newCoreElement(r.cx, n.text)
+		p := &textNode{styleProps: styleProps{ref: ref}}
+		n.props = p
+		n.elem = r.newCoreElement(r.cx, p.text)
 	case "scroll":
 		n.kind = kindScroll
-		n.elem = r.newCoreElement(r.cx, n.scroll)
+		p := &scrollNode{styleProps: styleProps{ref: ref}}
+		n.props = p
+		n.elem = r.newCoreElement(r.cx, p.scroll)
 	case "input":
 		n.kind = kindInput
-		n.elem = r.newCoreElement(r.cx, n.input)
+		p := &inputNode{styleProps: styleProps{ref: ref}}
+		n.props = p
+		n.elem = r.newCoreElement(r.cx, p.input)
 	case "image":
 		n.kind = kindImage
-		n.elem = r.newCoreElement(r.cx, n.image)
+		p := &imageNode{styleProps: styleProps{ref: ref}}
+		n.props = p
+		n.elem = r.newCoreElement(r.cx, p.image)
 	default:
 		panic(r.vm.NewTypeError("nsgo: no element %q yet", tag))
 	}
@@ -159,7 +249,9 @@ func (r *runtime) textNode(call js.FunctionCall) js.Value {
 	return r.newRaw(arg(call, 0).String()).value()
 }
 
-func (r *runtime) newRaw(s string) *node { return &node{r: r, kind: kindRaw, raw: s} }
+func (r *runtime) newRaw(s string) *node {
+	return &node{r: r, kind: kindRaw, props: &rawText{text: s}}
+}
 
 // append is `append(parent, child)`: a static child at the end.
 func (r *runtime) append(call js.FunctionCall) js.Value {
@@ -276,8 +368,9 @@ func (r *runtime) textChanged(n *node) {
 	if n.kind != kindText {
 		return
 	}
-	t := n.text
-	t.Style, t.Class, t.Ref = n.fullStyle(), n.classes(), n.ref
+	p := n.props.(*textNode)
+	t := p.text
+	t.Style, t.Class, t.Ref = n.fullStyle(), n.classes(), p.ref
 	t.Spans = r.spans(n, nil, core.Style{}, "", nil, nil)
 	n.elem.Set(t)
 }
@@ -288,16 +381,17 @@ func (r *runtime) spans(n *node, out []core.Span, style core.Style, class string
 	for _, c := range n.children {
 		switch c.kind {
 		case kindRaw:
-			out = append(out, core.Span{Content: c.raw, Style: style, Class: class, OnPress: press, OnLongPress: long})
+			out = append(out, core.Span{Content: c.props.(*rawText).text, Style: style, Class: class, OnPress: press, OnLongPress: long})
 		case kindText:
-			p, l := press, long
-			if c.text.OnPress != nil {
-				p = c.text.OnPress
+			pr, lo := press, long
+			t := c.props.(*textNode)
+			if t.text.OnPress != nil {
+				pr = t.text.OnPress
 			}
-			if c.text.OnLongPress != nil {
-				l = c.text.OnLongPress
+			if t.text.OnLongPress != nil {
+				lo = t.text.OnLongPress
 			}
-			out = r.spans(c, out, style.Merge(c.style), strings.TrimSpace(class+" "+c.classes()), p, l)
+			out = r.spans(c, out, style.Merge(t.style), strings.TrimSpace(class+" "+c.classes()), pr, lo)
 		default:
 			out = append(out, core.Span{Attachment: c.elem})
 		}
@@ -307,10 +401,11 @@ func (r *runtime) spans(n *node, out []core.Span, style core.Style, class string
 
 // classes are n's class and classList.
 func (n *node) classes() string {
-	if n.classList == "" {
-		return n.class
+	s := n.sp()
+	if s.classList == "" {
+		return s.class
 	}
-	return strings.TrimSpace(n.class + " " + n.classList)
+	return strings.TrimSpace(s.class + " " + s.classList)
 }
 
 // An item is what a child resolves to: a node, or text.
@@ -449,8 +544,8 @@ func (r *runtime) resolve(value js.Value, out []item, depth int) []item {
 // except a lone text over a lone raw text node reuse, which is updated.
 func (r *runtime) materialize(items []item, reuse *node) []*node {
 	if reuse != nil && reuse.kind == kindRaw && len(items) == 1 && items[0].node == nil {
-		if reuse.raw != items[0].text {
-			reuse.raw = items[0].text
+		if raw := reuse.props.(*rawText); raw.text != items[0].text {
+			raw.text = items[0].text
 			if reuse.parent != nil {
 				r.textChanged(reuse.parent)
 			}

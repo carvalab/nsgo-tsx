@@ -27,7 +27,7 @@ func canvasFace(p *props) core.Node {
 		StyleFunc: p.styleFunc(),
 		OnPress:   p.onPress("onPress"),
 		OnLayout:  p.onLayout(),
-		Ref:       p.n.ref,
+		Ref:       p.n.coreRef(),
 		Label:     p.str("accessibilityLabel"),
 		TestID:    p.str("testID"),
 	}

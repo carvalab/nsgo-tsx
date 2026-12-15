@@ -660,7 +660,7 @@ func (r *runtime) nativeComponent(call js.FunctionCall) js.Value {
 func (r *runtime) registerFont(call js.FunctionCall) js.Value {
 	data, err := base64.StdEncoding.DecodeString(arg(call, 0).String())
 	if err == nil {
-		err = r.cx.RegisterFont(data)
+		_, err = r.cx.RegisterFont(data)
 	}
 	if err != nil {
 		r.warn("a font did not register: %v", err)

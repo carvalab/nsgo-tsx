@@ -96,8 +96,8 @@ func (p RichPluginSpec) plugin(e *Editor, key string) *richeditor.Plugin {
 		}
 	}
 	if f := p.HandleClick; f != nil {
-		out.HandleClick = func(_ *richeditor.Session, pos, clicks int, mod bool) bool {
-			return f(e, RichClickEvent{pos, clicks, mod})
+		out.HandleClick = func(_ *richeditor.Session, c richeditor.Click) bool {
+			return f(e, RichClickEvent{c.Pos, c.Clicks, c.Mod})
 		}
 	}
 	if f := p.HandlePaste; f != nil {

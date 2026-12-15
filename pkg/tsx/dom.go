@@ -301,6 +301,11 @@ func (r *runtime) insertBefore(p, c, marker *node) {
 	if c == p {
 		panic(r.vm.NewTypeError("nsgo: a node cannot go inside itself"))
 	}
+	// The DOM leaves a node inserted before itself where it is; reconcile's
+	// swap asks it of the middle pair when an even list reverses.
+	if c == marker && c.parent == p {
+		return
+	}
 	if c.parent != nil {
 		r.removeChild(c.parent, c)
 	}

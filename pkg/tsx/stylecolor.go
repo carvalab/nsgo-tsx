@@ -31,7 +31,9 @@ func (r *runtime) colorValue(key string, v js.Value) core.ColorValue {
 // from an unset color, which draws in the text color.
 func (r *runtime) borderColor(key string, v js.Value) core.ColorValue {
 	c := r.colorValue(key, v)
-	c.Color = core.SetColor(c.Color)
+	if !c.Deferred.IsSet() {
+		c.Color = core.SetColor(c.Color)
+	}
 	return c
 }
 
@@ -67,7 +69,7 @@ func setColor(s *core.Style, lit *core.Color, def func(*core.DeferredColors) *co
 // setBorderColors sets borderColor: every side and BorderColor itself.
 func setBorderColors(s *core.Style, c core.ColorValue) {
 	setColor(s, &s.BorderColor, func(d *core.DeferredColors) *core.DeferredColor { return &d.BorderColor }, c)
-	s.BorderColors = core.AllColors(c.Color)
+	s.BorderColors = core.AllColors(s.BorderColor)
 	setDeferred(s, func(d *core.DeferredColors) *core.DeferredColor { return &d.BorderColors.Top }, c.Deferred)
 	setDeferred(s, func(d *core.DeferredColors) *core.DeferredColor { return &d.BorderColors.Right }, c.Deferred)
 	setDeferred(s, func(d *core.DeferredColors) *core.DeferredColor { return &d.BorderColors.Bottom }, c.Deferred)

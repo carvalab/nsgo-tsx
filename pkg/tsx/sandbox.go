@@ -522,16 +522,34 @@ func (r *runtime) stoppedErr() error {
 	return r.sandbox.stopped
 }
 
+// countNode counts one node against the node quota, on the scope rendering
+// now, and stops the runtime when the quota is reached. It returns the uncount
+// of that node: it takes the count back once, and the scope's cleanup takes it
+// back too if nothing called the uncount before the scope is disposed.
+func (r *runtime) countNode(cx *core.Scope) (uncount func()) {
+	s := r.sandbox
+	if s == nil || r.limits.Nodes <= 0 {
+		return func() {}
+	}
+	if s.nodes >= r.limits.Nodes || r.stoppedErr() != nil {
+		r.stop(quota("nodes", r.limits.Nodes))
+	}
+	s.nodes++
+	counted := true
+	uncount = func() {
+		if counted {
+			counted = false
+			s.nodes--
+		}
+	}
+	cx.Cleanup(uncount)
+	return uncount
+}
+
 // newCoreElement makes a core element owned by cx, counted against the node
 // quota.
 func (r *runtime) newCoreElement(cx *core.Scope, props core.Node) *core.Element {
-	if s := r.sandbox; s != nil && r.limits.Nodes > 0 {
-		if s.nodes >= r.limits.Nodes || r.stoppedErr() != nil {
-			r.stop(quota("nodes", r.limits.Nodes))
-		}
-		s.nodes++
-		cx.Cleanup(func() { s.nodes-- })
-	}
+	r.countNode(cx)
 	// Child adopts into the scope rendering now, so a window's elements land on that window's tree.
 	return core.NewElement(cx.Child(), props)
 }

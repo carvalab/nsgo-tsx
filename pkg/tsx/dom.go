@@ -35,6 +35,10 @@ const (
 	kindImage
 	kindFace // a Go component (face.go)
 	kindRaw  // a raw text node
+	// kindPlaceholder is a row of each not built yet: a view core sizes from
+	// the rows built beside it and asks for when culling brings it near the
+	// viewport (core.NewPlaceholder).
+	kindPlaceholder
 )
 
 // node is a node of the renderer: its links and JS object, and the props of
@@ -725,12 +729,39 @@ func (r *runtime) cond(call js.FunctionCall) js.Value {
 	return r.accessor(branch.Get)
 }
 
+// eagerRows is how many rows an <Each> builds at once wherever they are: a
+// short one is never lazy, and a long one's first rows need no request (NSH's
+// EAGER_ROWS).
+const eagerRows = 32
+
+// each is one <Each>: its render function, and the version signal a row built
+// after it waited as a placeholder bumps to show itself.
+type each struct {
+	render  js.Value
+	version *core.Signal[int]
+}
+
+// waiting is a row of each that is not built yet: the item and index it was
+// given, and the placeholder node standing in for it until culling asks for
+// the row.
+type waiting struct {
+	each        *each
+	item, index js.Value
+	placeholder *node
+	// uncount takes the placeholder's node quota count back once the row is
+	// built and the placeholder is released; the row's scope's cleanup takes
+	// it back if the row leaves the list while it waits.
+	uncount func()
+}
+
 // row is a row of each.
 type row struct {
 	key         any
 	item, index *core.Signal[js.Value]
 	scope       *core.Scope
 	output      js.Value
+	// waiting is set while the row is a placeholder, and nil once built.
+	waiting *waiting
 }
 
 // each is `each(list, render, key)`: render(item, index) for each item of
@@ -743,8 +774,10 @@ func (r *runtime) each(call js.FunctionCall) js.Value {
 		keyFn.String() == "index"
 	// The rows go with the owner each is called under, not the memo.
 	home := r.cx.Child()
+	e := &each{render: render, version: core.NewSignal(r.cx, 0)}
 	var rows []*row
 	m := eager(core.NewMemoFunc(r.cx, func() js.Value {
+		e.version.Get()
 		items := r.arrayItems(r.call(list))
 		var outputs []any
 		home.Run(func() {
@@ -768,13 +801,25 @@ func (r *runtime) each(call js.FunctionCall) js.Value {
 				if old := byKey[k]; len(old) > 0 {
 					w := old[len(old)-1]
 					byKey[k] = old[:len(old)-1]
-					w.item.Set(it)
-					w.index.Set(index)
+					if w.waiting != nil {
+						w.waiting.item, w.waiting.index = it, index
+					} else {
+						w.item.Set(it)
+						w.index.Set(index)
+					}
 					next = append(next, w)
 					continue
 				}
-				w := &row{key: k, item: core.NewSignalFunc(r.cx, it, strictEquals),
-					index: core.NewSignalFunc(r.cx, index, strictEquals), scope: home.Child()}
+				w := &row{key: k, scope: home.Child()}
+				if i >= eagerRows {
+					w.waiting = &waiting{each: e, item: it, index: index}
+					w.scope.Run(func() { w.waiting.placeholder = r.newPlaceholder(w) })
+					w.output = w.waiting.placeholder.value()
+					next = append(next, w)
+					continue
+				}
+				w.item = core.NewSignalFunc(r.cx, it, strictEquals)
+				w.index = core.NewSignalFunc(r.cx, index, strictEquals)
 				w.scope.Run(func() {
 					w.output = r.call(render, r.accessor(w.item.Get), r.accessor(w.index.Get))
 				})
@@ -782,7 +827,7 @@ func (r *runtime) each(call js.FunctionCall) js.Value {
 			}
 			for _, old := range byKey {
 				for _, w := range old {
-					w.scope.Dispose()
+					r.disposeRow(w)
 				}
 			}
 			rows = next
@@ -794,6 +839,58 @@ func (r *runtime) each(call js.FunctionCall) js.Value {
 		return r.vm.NewArray(outputs...)
 	}, nil))
 	return r.accessor(m.Get)
+}
+
+// newPlaceholder makes the node standing in for row w until culling asks for
+// the row: core sizes it by the rows built beside it and calls ask when it
+// comes near the viewport, or at once where nothing culls it.
+func (r *runtime) newPlaceholder(w *row) *node {
+	w.waiting.uncount = r.countNode(r.cx)
+	n := &node{r: r, kind: kindPlaceholder, props: w}
+	n.elem = core.NewPlaceholder(r.cx, func() {
+		r.buildRow(w)
+	})
+	return n
+}
+
+// buildRow builds a waiting row: it renders the row in the row's scope, takes
+// the placeholder out and releases it, and bumps the each's version so the
+// parent reconciles the row in its place and its shown nodes track it, as
+// NSH does. A render that throws is reported by the scope's guard and leaves
+// the row empty.
+func (r *runtime) buildRow(w *row) {
+	wt := w.waiting
+	if wt == nil {
+		return
+	}
+	w.item = core.NewSignalFunc(r.cx, wt.item, strictEquals)
+	w.index = core.NewSignalFunc(r.cx, wt.index, strictEquals)
+	w.scope.Run(func() {
+		w.output = r.call(wt.each.render, r.accessor(w.item.Get), r.accessor(w.index.Get))
+	})
+	wt.uncount()
+	r.dropPlaceholder(w)
+	wt.each.version.Update(func(n int) int { return n + 1 })
+}
+
+// disposeRow frees a row left out of an Each. A waiting row's node count
+// returns through its scope's cleanup, as countNode registered it there.
+func (r *runtime) disposeRow(w *row) {
+	r.dropPlaceholder(w)
+	w.scope.Dispose()
+}
+
+// dropPlaceholder takes a waiting row's placeholder out and releases it.
+func (r *runtime) dropPlaceholder(w *row) {
+	wt := w.waiting
+	if wt == nil {
+		return
+	}
+	w.waiting = nil
+	if p := wt.placeholder.parent; p != nil {
+		r.removeChild(p, wt.placeholder)
+	}
+	wt.placeholder.elem.Release()
 }
 
 // keyOf is the key rows are matched by: objects by identity, other values

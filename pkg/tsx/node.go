@@ -144,8 +144,12 @@ func (n *node) ScrollToEnd(options js.Value) {
 // Measure resolves with { bounds, pagePosition } once this turn's changes
 // are laid out, or null when the view is not in the tree.
 func (n *node) Measure() *js.Promise {
-	ref := n.coreRef()
 	p, resolve, _ := n.r.newPromise()
+	ref := n.coreRef()
+	if ref == nil {
+		_ = resolve(js.Null())
+		return p
+	}
 	answer := func(frame, page core.Bounds, ok bool) {
 		n.r.inJS(func() {
 			if !ok {

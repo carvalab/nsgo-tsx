@@ -105,6 +105,7 @@ func (n *node) clearProps() {
 		p.text = core.Text{}
 	case *scrollNode:
 		p.scroll = core.Scroll{}
+		n.horizontal = false
 	case *inputNode:
 		p.input = core.Input{}
 	case *imageNode:

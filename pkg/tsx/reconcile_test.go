@@ -153,8 +153,9 @@ mount(App);`)
 }
 
 // TestEachSortedInAScrollWithATooltip sorts an <Each> inside a view with a
-// tooltip in a scroll view with a bar: the rows sort and the bar and the
-// tooltip content stay.
+// tooltip in a scroll view with a bar: the rows sort and the scroll view
+// stays. Core's TestElementSetChildrenKeepsCoreChildren checks the bar and
+// the tooltip content.
 func TestEachSortedInAScrollWithATooltip(t *testing.T) {
 	app := run(t, `import { mount, signal, Scroll, Text, View } from "nsgo";
 const rows = signal([{ id: 1 }, { id: 2 }, { id: 3 }]);

@@ -174,7 +174,6 @@ func (r *runtime) each(call js.FunctionCall) js.Value {
 				}
 			}
 			clear(buckets)
-			clear(next[len(next):])
 			clear(old)
 			e.spare = old
 			rows = next

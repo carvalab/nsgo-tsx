@@ -51,3 +51,36 @@ mount(App);`)
 		t.Errorf("row 3 at y %v is not above row 1 at y %v", a.Origin.Y, b.Origin.Y)
 	}
 }
+
+// TestEachUpdatesAKeptRowsItemAndIndex keeps a row by its key when the item
+// under it changes, and gives it its new index when rows before it leave.
+func TestEachUpdatesAKeptRowsItemAndIndex(t *testing.T) {
+	app := run(t, `import { mount, signal, Text, View } from "nsgo";
+const rows = signal([{ key: "a", label: "one" }, { key: "b", label: "two" }, { key: "c", label: "three" }]);
+function App() {
+	return <View>
+		<View testID="swap" style={{ height: 40 }} onPress={() => rows.set([
+			{ key: "a", label: "uno" },
+			{ key: "b", label: "two" },
+			{ key: "c", label: "tres" },
+		])} />
+		<View testID="drop" style={{ height: 40 }} onPress={() => rows.set([
+			{ key: "b", label: "two" },
+			{ key: "c", label: "tres" },
+		])} />
+		<Each of={rows()} key={(r) => r.key}>{(r, i) => <Text testID={"row-" + r().key}>{r().label + "@" + i()}</Text>}</Each>
+	</View>;
+}
+mount(App);`)
+	if got := app.Texts(); !slices.Equal(got, []string{"one@0", "two@1", "three@2"}) {
+		t.Fatalf("texts %q, want one@0 two@1 three@2", got)
+	}
+	app.Press("id:swap")
+	if got := app.Texts(); !slices.Equal(got, []string{"uno@0", "two@1", "tres@2"}) {
+		t.Fatalf("texts %q after the item swap, want uno@0 two@1 tres@2", got)
+	}
+	app.Press("id:drop")
+	if got := app.Texts(); !slices.Equal(got, []string{"two@0", "tres@1"}) {
+		t.Fatalf("texts %q after the drop, want two@0 tres@1", got)
+	}
+}

@@ -268,6 +268,16 @@ func (r *Runtime) GlobalObject() *Object { return r.object(r.realm.Global) }
 
 func (r *Runtime) Get(name string) Value { return r.GlobalObject().Get(name) }
 
+// DefineLazyGlobal defines name on the realm's global object as a property
+// whose value create returns, made on its first read, as the realm makes its
+// own globals (Math, JSON): the property is writable, configurable and not
+// enumerable.
+func (r *Runtime) DefineLazyGlobal(name string, create func() any) {
+	r.realm.Global.DefineLazyProperty(r.realm, r.realm.KeyFromGoString(name), func(*engine.Realm) engine.Value {
+		return raw(r.ToValue(create()))
+	})
+}
+
 func (r *Runtime) Set(name string, value any) error { return r.GlobalObject().Set(name, value) }
 
 func (r *Runtime) NewObject() *Object { return r.object(r.realm.NewObject()) }

@@ -14,6 +14,7 @@ type runtimeAPI interface {
 	GlobalObject() *Object
 	Get(name string) Value
 	Set(name string, value any) error
+	DefineLazyGlobal(name string, create func() any)
 	NewObject() *Object
 	NewArray(items ...any) *Object
 	NewArrayBuffer([]byte) ArrayBuffer

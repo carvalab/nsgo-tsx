@@ -14,6 +14,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"github.com/nsgo-dev/nsgo-tsx/internal/js"
@@ -24,9 +25,28 @@ import (
 )
 
 // The web APIs (NSH's web/): web.js defines the classes on the natives
-// here, fetch on net/http among them.
+// here, fetch on net/http among them. As NSH's, they are made on first use:
+// nsh-js's web::install (crates/nsh-js/src/web/mod.rs) defines its globals
+// as accessors that make the classes on first read. webGlobals lists the
+// globals web.js assigns, and a native runtime defines each as a lazy
+// property of its realm, so an app that uses none pays neither the compile
+// of web.js nor its classes.
+var webGlobals = []string{
+	"DOMException", "Event", "CustomEvent", "MessageEvent", "EventTarget",
+	"AbortSignal", "AbortController", "TextEncoder", "TextDecoder", "atob", "btoa",
+	"URL", "URLSearchParams", "Blob", "File", "FormData", "Headers", "Request", "Response",
+	"ReadableStream", "ReadableStreamDefaultController", "ReadableByteStreamController",
+	"ReadableStreamBYOBRequest", "ReadableStreamDefaultReader", "ReadableStreamBYOBReader",
+	"WritableStream", "WritableStreamDefaultController", "WritableStreamDefaultWriter",
+	"TransformStream", "TransformStreamDefaultController", "ByteLengthQueuingStrategy",
+	"CountQueuingStrategy", "TextEncoderStream", "TextDecoderStream",
+	"fetch", "structuredClone", "performance", "self",
+}
 
-var webProgram = js.MustCompile(websrc.Web.Name, websrc.Web.Source, true)
+// webProgram compiles web.js once, on the first runtime that needs it.
+var webProgram = sync.OnceValue(func() *js.Program {
+	return js.MustCompile(websrc.Web.Name, websrc.Web.Source, true)
+})
 
 //go:embed intl.js
 var intlSource string
@@ -82,22 +102,46 @@ func installIntl(vm *js.Runtime, natives *js.Object) error {
 	return err
 }
 
-// installWeb defines the web APIs' globals.
+// installWeb defines the web APIs' globals: lazily, where the engine
+// defines lazy globals (r.lazyWeb), else now.
 func (r *runtime) installWeb() {
-	web, err := runProgram(r.vm, webProgram, r.appNatives())
-	if err != nil {
-		panic(err)
-	}
-	if web != nil {
-		r.web = web
+	if !r.lazyWeb() {
+		r.loadWeb()
 	}
 	if err := installIntl(r.vm, r.intlNatives()); err != nil {
 		panic(err)
 	}
 }
 
+// loadWeb compiles and runs web.js, once per runtime: the web APIs' globals
+// and r.web, the object of what Go calls. While web.js runs, an assignment it
+// makes to one of its own globals finds that global's lazy definition: the
+// definition asks for it and gets undefined, which the assignment then
+// replaces with the value web.js made.
+func (r *runtime) loadWeb() {
+	if r.web != nil || r.webLoading {
+		return
+	}
+	r.webLoading = true
+	defer func() { r.webLoading = false }()
+	web, err := runProgram(r.vm, webProgram(), r.appNatives())
+	if err != nil {
+		panic(err)
+	}
+	if web != nil {
+		r.web = web
+	}
+}
+
+// webGlobal makes the web APIs and returns the global name.
+func (r *runtime) webGlobal(name string) js.Value {
+	r.loadWeb()
+	return r.vm.Get(name)
+}
+
 // newFile makes a File of data.
 func (r *runtime) newFile(data []byte, name, mime string) js.Value {
+	r.loadWeb()
 	return r.call(r.web.Get("newFile"), r.vm.ToValue(r.vm.NewArrayBuffer(data)), r.vm.ToValue(name), r.vm.ToValue(mime))
 }
 

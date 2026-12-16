@@ -644,6 +644,13 @@ func (r *Runtime) Set(name string, v any) error { return r.GlobalObject().Set(na
 
 func (r *Runtime) Get(name string) Value { return r.GlobalObject().Get(name) }
 
+// DefineLazyGlobal defines name on the page's global object now: the page's
+// engine runs its globals as they load, and TSX's own web APIs are the
+// runtime's, which the page does not defer.
+func (r *Runtime) DefineLazyGlobal(name string, create func() any) {
+	_ = r.Set(name, create())
+}
+
 func (r *Runtime) NewObject() *Object {
 	return &Object{r: r, v: r.global.Get("Object").New()}
 }

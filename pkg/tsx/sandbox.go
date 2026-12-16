@@ -254,6 +254,10 @@ func (s Sandbox) start(cx *core.Scope, name, src string) *runtime {
 		cx.ProvideSecrets(s.Storage)
 	}
 	r := newRuntime(cx)
+	// The sandbox's web APIs are made now, as the app's own runtime makes them
+	// lazily: they are the same classes under its limit, and harden freezes
+	// those it lists, TextEncoder and TextDecoder among them.
+	r.loadWeb()
 	r.limits = limits
 	r.sandbox = &sandboxed{
 		caps:           s.Capabilities != nil || s.Grant != nil,
@@ -668,10 +672,12 @@ func (r *runtime) resumePromiseJobs() {
 
 // harden closes what makes code from strings and freezes the shared
 // prototypes.
-var hardenProgram = js.MustCompile(websrc.Harden.Name, websrc.Harden.Source, true)
+var hardenProgram = sync.OnceValue(func() *js.Program {
+	return js.MustCompile(websrc.Harden.Name, websrc.Harden.Source, true)
+})
 
 func (r *runtime) harden() {
-	v, err := r.vm.RunProgram(hardenProgram)
+	v, err := r.vm.RunProgram(hardenProgram())
 	if err != nil {
 		panic(err)
 	}

@@ -159,6 +159,10 @@ type runtime struct {
 	// noNetwork says fetch answers data: and asset: URLs locally and fails
 	// network requests (NewTestRuntime).
 	noNetwork bool
+	// webLoading says web.js is running now (loadWeb), so a lazy global
+	// web.js itself assigns answers with undefined, which the assignment
+	// then replaces.
+	webLoading bool
 }
 
 // continuations restores the owner of a promise reaction and runs it untracked, even if a different call settled the promise.

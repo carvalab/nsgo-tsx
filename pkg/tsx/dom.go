@@ -430,9 +430,7 @@ type item struct {
 func (r *runtime) insertValue(p *node, value js.Value, marker *node) {
 	if r.isDynamic(value, 0) {
 		shown := new([]*node)
-		if e := r.eachOf(value); e != nil {
-			r.cx.RenderEffect(func() { r.showEach(p, marker, e, shown) })
-		} else if isFunction(value) {
+		if isFunction(value) {
 			r.cx.RenderEffect(func() { r.insertRun(p, marker, value, shown) })
 		} else {
 			r.insertItems(p, marker, value, shown)

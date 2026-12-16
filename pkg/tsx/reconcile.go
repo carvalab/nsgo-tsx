@@ -163,9 +163,6 @@ func (r *runtime) replaceChildren(p, marker *node, old []*node, items []item) ([
 		if same && old[i] != n {
 			same = false
 		}
-		if _, was := oldSet[n]; !was && n.kind == kindFace {
-			r.mountFace(n)
-		}
 	}
 	if same {
 		return nodes, true
@@ -185,6 +182,11 @@ func (r *runtime) replaceChildren(p, marker *node, old []*node, items []item) ([
 	next = append(next, nodes...)
 	next = append(next, children[start+len(old):]...)
 	p.children = next
+	for _, n := range nodes {
+		if _, was := oldSet[n]; !was && n.kind == kindFace {
+			r.mountFace(n)
+		}
+	}
 	elems := make([]*core.Element, 0, len(next))
 	for _, c := range next {
 		if c.elem != nil {
@@ -211,22 +213,14 @@ func (r *runtime) showEach(p, marker *node, e *each, shown *[]*node) {
 	nodes := make([]*node, len(rows))
 	all := true
 	for i, w := range rows {
-		n := w.node
-		if w.waiting != nil {
-			n = w.waiting.placeholder
-		}
-		if n == nil {
+		if w.node == nil {
 			all = false
 			break
 		}
-		nodes[i] = n
+		nodes[i] = w.node
 	}
 	if !all {
-		outputs := make([]any, len(rows))
-		for i, w := range rows {
-			outputs[i] = w.outputOf(r)
-		}
-		r.show(p, marker, r.vm.NewArray(outputs...), shown)
+		r.show(p, marker, e.outputs.Get(), shown)
 		return
 	}
 	items := make([]item, len(nodes))
@@ -249,12 +243,8 @@ func (r *runtime) resolveEach(e *each, out []item, depth int) []item {
 	rows := e.rows.Get()
 	e.version.Get()
 	for _, w := range rows {
-		n := w.node
-		if w.waiting != nil {
-			n = w.waiting.placeholder
-		}
-		if n != nil {
-			out = append(out, item{node: n})
+		if w.node != nil {
+			out = append(out, item{node: w.node})
 			continue
 		}
 		out = r.resolve(w.output, out, depth+1)

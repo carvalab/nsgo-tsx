@@ -27,8 +27,10 @@ type each struct {
 	// buffer so each update allocates no row list.
 	spare []*row
 	// rows are the rows of the list as last read, the memo the parent reads
-	// through the handle.
-	rows *core.Memo[[]*row]
+	// through the handle; outputs is the memo of the rows' outputs as JS,
+	// made only when a row's output is not a node.
+	rows    *core.Memo[[]*row]
+	outputs *core.Memo[js.Value]
 }
 
 // eachKey tags the function each returns, so an insert shows its rows
@@ -67,26 +69,19 @@ type row struct {
 	key         any
 	next        *row
 	item, index *core.Signal[js.Value]
-	// curItem and curIndex are what the row last gave its signals, so a row
-	// whose item and index did not change sets nothing (NSH's
-	// update_reused_row).
-	curItem  js.Value
-	curIndex int
-	scope    *core.Scope
-	output   js.Value
+	scope       *core.Scope
+	output      js.Value
 	// node is the node output is, when it is one: the row shows without a
 	// look at the JS value, and a placeholder row has it from its start.
 	node *node
-	// built says render ran and output is its result.
-	built bool
 	// waiting is set while the row is a placeholder, and nil once built.
 	waiting *waiting
 }
 
 // outputOf is the row's output as JS: its rendered value, or the placeholder
 // node of a row not built yet.
-func (w *row) outputOf(r *runtime) js.Value {
-	if !w.built {
+func (w *row) outputOf() js.Value {
+	if w.waiting != nil {
 		return w.waiting.placeholder.value()
 	}
 	return w.output
@@ -162,13 +157,11 @@ func (r *runtime) each(call js.FunctionCall) js.Value {
 					next = append(next, w)
 					continue
 				}
-				w.curItem, w.curIndex = it, i
 				w.item = core.NewSignalFunc(r.cx, it, strictEquals)
 				w.index = core.NewSignalFunc(r.cx, r.indexValue(i), strictEquals)
 				w.scope.Run(func() {
 					w.output = r.call(render, r.accessor(w.item.Get), r.accessor(w.index.Get))
 				})
-				w.built = true
 				w.node = r.nodeOf(w.output)
 				next = append(next, w)
 			}
@@ -180,44 +173,38 @@ func (r *runtime) each(call js.FunctionCall) js.Value {
 					w = nxt
 				}
 			}
+			clear(buckets)
+			clear(next[len(next):])
+			clear(old)
 			e.spare = old
 			rows = next
 		})
 		return rows
 	}, nil))
 	e.rows = matched
-	m := core.NewMemoFunc(r.cx, func() js.Value {
+	e.outputs = core.NewMemoFunc(r.cx, func() js.Value {
 		shown := matched.Get()
 		e.version.Get()
 		outputs := make([]any, len(shown))
 		for i, w := range shown {
-			outputs[i] = w.outputOf(r)
+			outputs[i] = w.outputOf()
 		}
 		return r.vm.NewArray(outputs...)
 	}, nil)
-	get := r.accessor(m.Get)
+	get := r.accessor(e.outputs.Get)
 	_ = get.DefineDataPropertySymbol(eachKey, r.vm.ToValue(&eachTarget{e: e}), js.FLAG_FALSE, js.FLAG_FALSE, js.FLAG_FALSE)
 	return get
 }
 
-// updateRow gives a kept row its new item and index, setting a signal only
-// when its value changed, as NSH's update_reused_row does.
+// updateRow gives a kept row its new item and index; a signal skips a write
+// of the value it already holds, as NSH's update_reused_row does.
 func (r *runtime) updateRow(w *row, it js.Value, i int) {
 	if w.waiting != nil {
-		if !w.waiting.item.StrictEquals(it) {
-			w.waiting.item = it
-		}
-		w.waiting.index = i
+		w.waiting.item, w.waiting.index = it, i
 		return
 	}
-	if !w.curItem.StrictEquals(it) {
-		w.item.Set(it)
-		w.curItem = it
-	}
-	if w.curIndex != i {
-		w.index.Set(r.indexValue(i))
-		w.curIndex = i
-	}
+	w.item.Set(it)
+	w.index.Set(r.indexValue(i))
 }
 
 // newPlaceholder makes the node standing in for row w until culling asks for
@@ -243,7 +230,6 @@ func (r *runtime) buildRow(w *row) {
 	if wt == nil {
 		return
 	}
-	w.curItem, w.curIndex = wt.item, wt.index
 	w.item = core.NewSignalFunc(r.cx, wt.item, strictEquals)
 	w.index = core.NewSignalFunc(r.cx, r.indexValue(wt.index), strictEquals)
 	// The placeholder's count goes before the row's nodes come, so a quota the live nodes fill holds the row that replaces it.
@@ -251,7 +237,6 @@ func (r *runtime) buildRow(w *row) {
 	w.scope.Run(func() {
 		w.output = r.call(wt.each.render, r.accessor(w.item.Get), r.accessor(w.index.Get))
 	})
-	w.built = true
 	w.node = r.nodeOf(w.output)
 	r.dropPlaceholder(w)
 	wt.each.version.Update(func(n int) int { return n + 1 })

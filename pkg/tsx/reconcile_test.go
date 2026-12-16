@@ -84,3 +84,122 @@ mount(App);`)
 		t.Fatalf("texts %q after the drop, want two@0 tres@1", got)
 	}
 }
+
+// TestResolveEachInAnIfWithTail shows an <Each> beside a sibling in an
+// <If>'s children array: a list change and toggling the branch both keep the
+// rows and the tail in order.
+func TestResolveEachInAnIfWithTail(t *testing.T) {
+	app := run(t, `import { mount, signal, Text, View } from "nsgo";
+const c = signal(true);
+const rows = signal([{ id: 1 }, { id: 2 }, { id: 3 }]);
+function App() {
+	return <View>
+		<View testID="toggle" style={{ height: 20 }} onPress={() => c.update((v) => !v)} />
+		<View testID="reverse" style={{ height: 20 }} onPress={() => rows.set(rows().slice().reverse())} />
+		<If when={c()}>{[
+			<Each of={rows()} key={(r) => r.id}>{(r) => <Text testID={"r" + r().id}>{"row " + r().id}</Text>}</Each>,
+			<Text testID="tail">tail</Text>,
+		]}</If>
+	</View>;
+}
+mount(App);`)
+	if got := app.Texts(); !slices.Equal(got, []string{"row 1", "row 2", "row 3", "tail"}) {
+		t.Fatalf("texts %q, want rows 1..3 then tail", got)
+	}
+	app.Press("id:reverse")
+	if got := app.Texts(); !slices.Equal(got, []string{"row 3", "row 2", "row 1", "tail"}) {
+		t.Fatalf("texts %q after the reverse, want rows 3..1 then tail", got)
+	}
+	app.Press("id:toggle")
+	if got := app.Texts(); len(got) != 0 {
+		t.Fatalf("texts %q after hiding the branch, want none", got)
+	}
+	app.Press("id:toggle")
+	if got := app.Texts(); !slices.Equal(got, []string{"row 3", "row 2", "row 1", "tail"}) {
+		t.Fatalf("texts %q after showing the branch again, want rows 3..1 then tail", got)
+	}
+	app.Press("id:reverse")
+	if got := app.Texts(); !slices.Equal(got, []string{"row 1", "row 2", "row 3", "tail"}) {
+		t.Fatalf("texts %q after the second reverse, want rows 1..3 then tail", got)
+	}
+}
+
+// TestReplaceChildrenKeepsAStaticSiblingAfter shows a dynamic <Each> whose
+// static sibling follows it in one view: reordering rows leaves the sibling
+// last.
+func TestReplaceChildrenKeepsAStaticSiblingAfter(t *testing.T) {
+	app := run(t, `import { mount, signal, Text, View } from "nsgo";
+const rows = signal([{ id: 1 }, { id: 2 }]);
+function App() {
+	return <View>
+		<View testID="reverse" style={{ height: 20 }} onPress={() => rows.set(rows().slice().reverse())} />
+		<View testID="box">
+			<Each of={rows()} key={(r) => r.id}>{(r) => <Text testID={"r" + r().id}>{"row " + r().id}</Text>}</Each>
+			<Text testID="after">after</Text>
+		</View>
+	</View>;
+}
+mount(App);`)
+	if got := app.Texts(); !slices.Equal(got, []string{"row 1", "row 2", "after"}) {
+		t.Fatalf("texts %q, want rows 1, 2 then after", got)
+	}
+	app.Press("id:reverse")
+	if got := app.Texts(); !slices.Equal(got, []string{"row 2", "row 1", "after"}) {
+		t.Fatalf("texts %q after the reverse, want rows 2, 1 then after", got)
+	}
+	if a, b := app.Find("id:r1").Bounds(), app.Find("id:after").Bounds(); a.Origin.Y >= b.Origin.Y {
+		t.Errorf("row 1 at y %v is not above the static sibling at y %v", a.Origin.Y, b.Origin.Y)
+	}
+}
+
+// TestEachSortedInAScrollWithATooltip sorts an <Each> inside a view with a
+// tooltip in a scroll view with a bar: the rows sort and the bar and the
+// tooltip content stay.
+func TestEachSortedInAScrollWithATooltip(t *testing.T) {
+	app := run(t, `import { mount, signal, Scroll, Text, View } from "nsgo";
+const rows = signal([{ id: 1 }, { id: 2 }, { id: 3 }]);
+function App() {
+	return <View style={{ flex: 1 }}>
+		<View testID="reverse" style={{ height: 20 }} onPress={() => rows.set(rows().slice().reverse())} />
+		<Scroll testID="sc" scrollbar={{ mode: "always" }} style={{ height: 200 }}>
+			<View tooltip={<Text>Tip</Text>} style={{ height: 180 }}>
+				<Each of={rows()} key={(r) => r.id}>{(r) => <Text testID={"r" + r().id}>{"row " + r().id}</Text>}</Each>
+			</View>
+		</Scroll>
+	</View>;
+}
+mount(App);`)
+	if got := app.Texts(); !slices.Equal(got, []string{"row 1", "row 2", "row 3"}) {
+		t.Fatalf("texts %q, want rows 1..3", got)
+	}
+	app.Press("id:reverse")
+	if got := app.Texts(); !slices.Equal(got, []string{"row 3", "row 2", "row 1"}) {
+		t.Fatalf("texts %q after the reverse, want rows 3..1", got)
+	}
+	if len(app.QueryMounted("id:sc")) != 1 {
+		t.Error("the scroll view left the tree")
+	}
+}
+
+// TestEachOfGoComponentRowsReorders gives every row a Go component (Button)
+// and reorders the list: the rows mount with their parent set and show in
+// the new order.
+func TestEachOfGoComponentRowsReorders(t *testing.T) {
+	app := run(t, `import { mount, signal, View } from "nsgo";
+import { Button } from "nsgo/ui";
+const rows = signal([{ id: 1 }, { id: 2 }, { id: 3 }]);
+function App() {
+	return <View>
+		<View testID="reverse" style={{ height: 20 }} onPress={() => rows.set(rows().slice().reverse())} />
+		<Each of={rows()} key={(r) => r.id}>{(r) => <Button text={"b" + r().id} accessibilityLabel={"b" + r().id} />}</Each>
+	</View>;
+}
+mount(App);`)
+	if got := app.Texts(); !slices.Equal(got, []string{"b1", "b2", "b3"}) {
+		t.Fatalf("texts %q, want b1 b2 b3", got)
+	}
+	app.Press("id:reverse")
+	if got := app.Texts(); !slices.Equal(got, []string{"b3", "b2", "b1"}) {
+		t.Fatalf("texts %q after the reverse, want b3 b2 b1", got)
+	}
+}

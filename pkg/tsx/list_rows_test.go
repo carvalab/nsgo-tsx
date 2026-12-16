@@ -127,6 +127,40 @@ mount(App);`)
 	app.WaitFor("text:row 0!", time.Second)
 }
 
+// A row the list builds late does not read each again, as an unkeyed list of
+// new objects on every read would match no row (#76's case for Each).
+func TestListOfFreshItemsReadsEachOnce(t *testing.T) {
+	app := run(t, `import { mount, signal, List, Text, View } from "nsgo";
+const counts = Object.fromEntries(Array.from({ length: 200 }, (_, i) => ["k" + i, i]));
+let reads = 0;
+const entries = () => { reads += 1; return Object.entries(counts); };
+const shown = signal("");
+function App() {
+	return <View style={{ width: 400, height: 400 }}>
+		<List testID="list" each={entries()} estimatedItemSize={20} style={{ height: 100 }}>
+			{(e) => <Text testID={e()[0]}>{e()[0]}</Text>}
+		</List>
+		<Text testID="show" onPress={() => shown.set(String(reads))}>show</Text>
+		<Text testID="reads">{() => shown()}</Text>
+	</View>;
+}
+mount(App);`)
+	app.Settle()
+	if !app.Exists("id:k0") {
+		t.Fatalf("rows at mount: %q", app.Texts())
+	}
+	app.Scroll("id:list", 3000)
+	app.Settle()
+	if !app.Exists("id:k180") {
+		t.Fatalf("rows after scrolling: %q", app.Texts())
+	}
+	app.Press("show")
+	app.Settle()
+	if n := atoi(t, app.Find("id:reads").Text); n != 1 {
+		t.Fatalf("each read %d times, want 1", n)
+	}
+}
+
 func atoi(t *testing.T, s string) int {
 	t.Helper()
 	n, err := strconv.Atoi(s)

@@ -58,12 +58,11 @@ type node struct {
 	horizontal bool
 }
 
-// styleProps are the style, classes and host props of an element node.
+// styleProps are the classes and host props of an element node. Its style
+// is its core props' own Style, as NSH's NodeData keeps no style copy.
 type styleProps struct {
-	// style is the inline style; class and classList the classes; states
-	// the styles of states (activeStyle, ...) by prop name, each kept as a
-	// pointer so a style is copied only into the props sent to core.
-	style            core.Style
+	// states are the styles of states (activeStyle, ...) by prop name, each
+	// kept as a pointer so a style is copied only into the props sent to core.
 	states           map[string]*core.Style
 	class, classList string
 	// ref names the view, for the node's methods.
@@ -401,7 +400,7 @@ func (r *runtime) textChanged(n *node) {
 	}
 	p := n.props.(*textNode)
 	t := p.text
-	n.styleInto(&t.Style)
+	n.applyStates(&t.Style)
 	t.Class, t.Ref = n.classes(), p.ref
 	t.Spans = r.spans(n, nil, core.Style{}, "", nil, nil)
 	n.elem.Set(t)
@@ -423,7 +422,7 @@ func (r *runtime) spans(n *node, out []core.Span, style core.Style, class string
 			if t.text.OnLongPress != nil {
 				lo = t.text.OnLongPress
 			}
-			out = r.spans(c, out, style.Merge(t.style), strings.TrimSpace(class+" "+c.classes()), pr, lo)
+			out = r.spans(c, out, style.Merge(t.text.Style), strings.TrimSpace(class+" "+c.classes()), pr, lo)
 		default:
 			out = append(out, core.Span{Attachment: c.elem})
 		}

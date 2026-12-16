@@ -97,7 +97,7 @@ func (r *runtime) platformProp(n *node, name string, v js.Value) {
 // and the host props set stay.
 func (n *node) clearProps() {
 	s := n.sp()
-	s.style, s.states, s.class, s.classList = core.Style{}, nil, "", ""
+	s.states, s.class, s.classList = nil, "", ""
 	switch p := n.props.(type) {
 	case *viewNode:
 		p.view = core.View{}
@@ -118,7 +118,7 @@ func (r *runtime) decodeProp(n *node, name string, v js.Value) bool {
 	s := n.sp()
 	switch name {
 	case "style":
-		s.style = r.style(v)
+		*n.style() = r.style(v)
 		return true
 	case "class":
 		s.class = stringOf(v)
@@ -181,11 +181,26 @@ func (r *runtime) scrollContent(n *node, p *scrollNode, name string, v js.Value)
 	p.content.Set(core.View{Style: p.contentStyle, Class: p.contentClass})
 }
 
-// styleInto sets dst to n's style with its states' styles.
-func (n *node) styleInto(dst *core.Style) {
-	s := n.sp()
-	*dst = s.style
-	for name, st := range s.states {
+// style is n's inline style: the Style field of its core props.
+func (n *node) style() *core.Style {
+	switch p := n.props.(type) {
+	case *viewNode:
+		return &p.view.Style
+	case *textNode:
+		return &p.text.Style
+	case *scrollNode:
+		return &p.scroll.Style
+	case *inputNode:
+		return &p.input.Style
+	case *imageNode:
+		return &p.image.Style
+	}
+	return nil
+}
+
+// applyStates sets n's state styles over dst.
+func (n *node) applyStates(dst *core.Style) {
+	for name, st := range n.sp().states {
 		*stateProps[name](dst) = st
 	}
 }
@@ -198,7 +213,7 @@ func (r *runtime) apply(n *node) {
 	switch p := n.props.(type) {
 	case *viewNode:
 		v := p.view
-		n.styleInto(&v.Style)
+		n.applyStates(&v.Style)
 		v.Class, v.Ref = n.classes(), p.ref
 		r.touches(&p.styleProps, &v)
 		r.gestures(&p.styleProps, &v)
@@ -207,17 +222,17 @@ func (r *runtime) apply(n *node) {
 		r.textChanged(n)
 	case *scrollNode:
 		v := p.scroll
-		n.styleInto(&v.Style)
+		n.applyStates(&v.Style)
 		v.Class, v.Ref = n.classes(), p.ref
 		n.elem.Set(v)
 	case *inputNode:
 		v := p.input
-		n.styleInto(&v.Style)
+		n.applyStates(&v.Style)
 		v.Class, v.Ref = n.classes(), p.ref
 		n.elem.Set(v)
 	case *imageNode:
 		v := p.image
-		n.styleInto(&v.Style)
+		n.applyStates(&v.Style)
 		v.Class, v.Ref = n.classes(), p.ref
 		n.elem.Set(v)
 	}

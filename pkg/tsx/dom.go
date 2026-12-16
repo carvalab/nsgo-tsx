@@ -430,7 +430,9 @@ type item struct {
 func (r *runtime) insertValue(p *node, value js.Value, marker *node) {
 	if r.isDynamic(value, 0) {
 		shown := new([]*node)
-		if isFunction(value) {
+		if e := r.eachOf(value); e != nil {
+			r.cx.RenderEffect(func() { r.showEach(p, marker, e, shown) })
+		} else if isFunction(value) {
 			r.cx.RenderEffect(func() { r.insertRun(p, marker, value, shown) })
 		} else {
 			r.insertItems(p, marker, value, shown)
@@ -450,6 +452,10 @@ func (r *runtime) insertRun(p, marker *node, value js.Value, shown *[]*node) {
 	for depth := 0; isFunction(value); depth++ {
 		if depth > maxDepth {
 			panic(r.vm.NewTypeError("nsgo: children nested too deeply"))
+		}
+		if e := r.eachOf(value); e != nil {
+			r.showEach(p, marker, e, shown)
+			return
 		}
 		value = r.call(value)
 	}
@@ -484,7 +490,7 @@ func (r *runtime) memoizeRun(value js.Value) js.Value {
 	}
 	out := make([]any, len(items))
 	for i, v := range items {
-		if isFunction(v) {
+		if isFunction(v) && r.eachOf(v) == nil {
 			out[i] = r.itemMemo(v)
 		} else {
 			out[i] = v
@@ -511,6 +517,10 @@ func (r *runtime) itemMemo(fn js.Value) js.Value {
 func (r *runtime) show(p, marker *node, value js.Value, shown *[]*node) {
 	items := r.resolve(value, nil, 0)
 	old := *shown
+	if nodes, ok := r.replaceChildren(p, marker, old, items); ok {
+		*shown = nodes
+		return
+	}
 	var reuse *node
 	if len(old) == 1 && len(items) == 1 && items[0].node == nil {
 		reuse = old[0]
@@ -535,6 +545,9 @@ func (r *runtime) resolve(value js.Value, out []item, depth int) []item {
 	if o, ok := value.(*js.Object); ok {
 		switch {
 		case isFunction(o):
+			if e := r.eachOf(o); e != nil {
+				return r.resolveEach(e, out, depth)
+			}
 			return r.resolve(r.call(o), out, depth+1)
 		case r.isArray(o):
 			for _, v := range r.arrayItems(o) {
@@ -622,99 +635,6 @@ func (r *runtime) arrayItems(v js.Value) []js.Value {
 	return out
 }
 
-// reconcile is Solid's reconcileArrays: it changes p's children from a to
-// b (the nodes of one insert, before marker) with few moves.
-func (r *runtime) reconcile(p *node, old, b []*node, marker *node) {
-	a := slices.Clone(old)
-	aStart, bStart := 0, 0
-	aEnd, bEnd := len(a), len(b)
-	after := marker
-	if len(a) > 0 {
-		if s := nextSibling(a[len(a)-1]); s != nil {
-			after = s
-		}
-	}
-	var index map[*node]int
-	for aStart < aEnd || bStart < bEnd {
-		if aStart < aEnd && bStart < bEnd && a[aStart] == b[bStart] {
-			aStart++
-			bStart++
-			continue
-		}
-		for aEnd > aStart && bEnd > bStart && a[aEnd-1] == b[bEnd-1] {
-			aEnd--
-			bEnd--
-		}
-		switch {
-		case aEnd == aStart:
-			// Appends, before the first node of the placed tail.
-			at := after
-			if bEnd < len(b) {
-				at = b[bEnd]
-			}
-			for ; bStart < bEnd; bStart++ {
-				r.insertBefore(p, b[bStart], at)
-			}
-		case bEnd == bStart:
-			// Removals.
-			for ; aStart < aEnd; aStart++ {
-				if _, again := index[a[aStart]]; !again {
-					r.removeChild(p, a[aStart])
-				}
-			}
-		case a[aStart] == b[bEnd-1] && b[bStart] == a[aEnd-1]:
-			// A swap.
-			aEnd--
-			at := nextSibling(a[aEnd])
-			firstNext := nextSibling(a[aStart])
-			r.insertBefore(p, b[bStart], firstNext)
-			bStart++
-			aStart++
-			bEnd--
-			r.insertBefore(p, b[bEnd], at)
-			a[aEnd] = b[bEnd]
-		default:
-			if index == nil {
-				index = make(map[*node]int, bEnd-bStart)
-				for i := bStart; i < bEnd; i++ {
-					index[b[i]] = i
-				}
-			}
-			i, ok := index[a[aStart]]
-			switch {
-			case ok && bStart < i && i < bEnd:
-				k, sequence := aStart, 1
-				for k++; k < aEnd && k < bEnd; k++ {
-					if t, ok := index[a[k]]; !ok || t != i+sequence {
-						break
-					}
-					sequence++
-				}
-				if sequence > i-bStart {
-					at := a[aStart]
-					for ; bStart < i; bStart++ {
-						r.insertBefore(p, b[bStart], at)
-					}
-				} else {
-					// A node that comes again later stays, to be moved
-					// then rather than removed and inserted.
-					r.insertBefore(p, b[bStart], a[aStart])
-					if _, again := index[a[aStart]]; !again {
-						r.removeChild(p, a[aStart])
-					}
-					bStart++
-					aStart++
-				}
-			case ok:
-				aStart++
-			default:
-				r.removeChild(p, a[aStart])
-				aStart++
-			}
-		}
-	}
-}
-
 // cond is `cond(when, then, otherwise)`: what then() renders while when()
 // is truthy, else what otherwise() renders, each branch rendered once per
 // change of truthiness, under the branch's memo.
@@ -744,6 +664,26 @@ const eagerRows = 32
 type each struct {
 	render  js.Value
 	version *core.Signal[int]
+	// rows are the rows of the list as last read, the memo the parent reads
+	// through the handle.
+	rows *core.Memo[[]*row]
+}
+
+// eachKey tags the function each returns, so an insert shows its rows
+// without building and reading back a JS array, as NSH's show_each does.
+var eachKey = js.NewSymbol("nsgo.each")
+
+type eachTarget struct{ e *each }
+
+func (r *runtime) eachOf(v js.Value) *each {
+	if o, ok := v.(*js.Object); ok {
+		if t := o.GetSymbol(eachKey); t != nil {
+			if et, ok := t.Export().(*eachTarget); ok {
+				return et.e
+			}
+		}
+	}
+	return nil
 }
 
 // waiting is a row of each that is not built yet: the item and index it was
@@ -765,8 +705,22 @@ type row struct {
 	item, index *core.Signal[js.Value]
 	scope       *core.Scope
 	output      js.Value
+	// node is the node output is, when it is one: the row shows without a
+	// look at the JS value, and a placeholder row has it from its start.
+	node *node
+	// built says render ran and output is its result.
+	built bool
 	// waiting is set while the row is a placeholder, and nil once built.
 	waiting *waiting
+}
+
+// outputOf is the row's output as JS: its rendered value, or the placeholder
+// node of a row not built yet.
+func (w *row) outputOf(r *runtime) js.Value {
+	if !w.built {
+		return w.waiting.placeholder.value()
+	}
+	return w.output
 }
 
 // each is `each(list, render, key)`: render(item, index) for each item of
@@ -818,7 +772,6 @@ func (r *runtime) each(call js.FunctionCall) js.Value {
 				if i >= eagerRows {
 					w.waiting = &waiting{each: e, item: it, index: index}
 					w.scope.Run(func() { w.waiting.placeholder = r.newPlaceholder(w) })
-					w.output = w.waiting.placeholder.value()
 					next = append(next, w)
 					continue
 				}
@@ -827,6 +780,8 @@ func (r *runtime) each(call js.FunctionCall) js.Value {
 				w.scope.Run(func() {
 					w.output = r.call(render, r.accessor(w.item.Get), r.accessor(w.index.Get))
 				})
+				w.built = true
+				w.node = r.nodeOf(w.output)
 				next = append(next, w)
 			}
 			for _, old := range byKey {
@@ -838,16 +793,19 @@ func (r *runtime) each(call js.FunctionCall) js.Value {
 		})
 		return rows
 	}, nil))
-	m := eager(core.NewMemoFunc(r.cx, func() js.Value {
+	e.rows = matched
+	m := core.NewMemoFunc(r.cx, func() js.Value {
 		shown := matched.Get()
 		e.version.Get()
 		outputs := make([]any, len(shown))
 		for i, w := range shown {
-			outputs[i] = w.output
+			outputs[i] = w.outputOf(r)
 		}
 		return r.vm.NewArray(outputs...)
-	}, nil))
-	return r.accessor(m.Get)
+	}, nil)
+	get := r.accessor(m.Get)
+	_ = get.DefineDataPropertySymbol(eachKey, r.vm.ToValue(&eachTarget{e: e}), js.FLAG_FALSE, js.FLAG_FALSE, js.FLAG_FALSE)
+	return get
 }
 
 // newPlaceholder makes the node standing in for row w until culling asks for
@@ -859,6 +817,7 @@ func (r *runtime) newPlaceholder(w *row) *node {
 	n.elem = core.NewPlaceholder(r.cx, func() {
 		r.buildRow(w)
 	})
+	w.node = n
 	return n
 }
 
@@ -879,6 +838,8 @@ func (r *runtime) buildRow(w *row) {
 	w.scope.Run(func() {
 		w.output = r.call(wt.each.render, r.accessor(w.item.Get), r.accessor(w.index.Get))
 	})
+	w.built = true
+	w.node = r.nodeOf(w.output)
 	r.dropPlaceholder(w)
 	wt.each.version.Update(func(n int) int { return n + 1 })
 }

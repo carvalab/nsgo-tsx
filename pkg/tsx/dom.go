@@ -754,21 +754,17 @@ func (r *runtime) cond(call js.FunctionCall) js.Value {
 	return r.accessor(branch.Get)
 }
 
-// eagerRows is how many rows an <Each> builds at once wherever they are: a
-// short one is never lazy, and a long one's first rows need no request (NSH's
-// EAGER_ROWS).
+// eagerRows is how many rows an <Each> builds at once wherever they are (NSH's EAGER_ROWS).
 const eagerRows = 32
 
-// each is one <Each>: its render function, and the version signal a row built
-// after it waited as a placeholder bumps to show itself.
+// each is one <Each>: its render function, its version signal and its rows' scope.
 type each struct {
 	render  js.Value
 	version *core.Signal[int]
+	home    *core.Scope
 }
 
-// waiting is a row of each that is not built yet: the item and index it was
-// given, and the placeholder node standing in for it until culling asks for
-// the row.
+// waiting is a row of each not built yet: its item, index and placeholder.
 type waiting struct {
 	each        *each
 	item, index js.Value
@@ -799,7 +795,7 @@ func (r *runtime) each(call js.FunctionCall) js.Value {
 		keyFn.String() == "index"
 	// The rows go with the owner each is called under, not the memo.
 	home := r.cx.Child()
-	e := &each{render: render, version: core.NewSignal(r.cx, 0)}
+	e := &each{render: render, version: core.NewSignal(r.cx, 0), home: home}
 	var rows []*row
 	// The rows follow the list alone: a row built late bumps the version, which shows its output without reading the list again, as a list of new objects on every read would match no row and rebuild them all.
 	matched := eager(core.NewMemoFunc(r.cx, func() []*row {
@@ -834,14 +830,20 @@ func (r *runtime) each(call js.FunctionCall) js.Value {
 					next = append(next, w)
 					continue
 				}
-				w := &row{key: k, scope: home.Child()}
+				w := &row{key: k}
 				if i >= eagerRows {
 					w.waiting = &waiting{each: e, item: it, index: index}
-					w.scope.Run(func() { w.waiting.placeholder = r.newPlaceholder(w) })
+					if r.sandbox != nil {
+						w.scope = home.Child()
+						w.scope.Run(func() { w.waiting.placeholder = r.newPlaceholder(w) })
+					} else {
+						w.waiting.placeholder = r.newPlaceholder(w)
+					}
 					w.output = w.waiting.placeholder.value()
 					next = append(next, w)
 					continue
 				}
+				w.scope = home.Child()
 				w.item = core.NewSignalFunc(r.cx, it, strictEquals)
 				w.index = core.NewSignalFunc(r.cx, index, strictEquals)
 				w.scope.Run(func() {
@@ -882,15 +884,15 @@ func (r *runtime) newPlaceholder(w *row) *node {
 	return n
 }
 
-// buildRow builds a waiting row: it renders the row in the row's scope, takes
-// the placeholder out and releases it, and bumps the each's version so the
-// parent reconciles the row in its place and its shown nodes track it, as
-// NSH does. A render that throws is reported by the scope's guard and leaves
-// the row empty.
+// buildRow builds a waiting row: it renders in the row's scope, takes the placeholder out and releases it, and bumps the each's version so the parent reconciles the row in its place (NSH).
+// A render that throws is reported by the scope's guard and leaves the row empty.
 func (r *runtime) buildRow(w *row) {
 	wt := w.waiting
 	if wt == nil {
 		return
+	}
+	if w.scope == nil {
+		w.scope = wt.each.home.Child()
 	}
 	w.item = core.NewSignalFunc(r.cx, wt.item, strictEquals)
 	w.index = core.NewSignalFunc(r.cx, wt.index, strictEquals)
@@ -903,11 +905,12 @@ func (r *runtime) buildRow(w *row) {
 	wt.each.version.Update(func(n int) int { return n + 1 })
 }
 
-// disposeRow frees a row left out of an Each. A waiting row's node count
-// returns through its scope's cleanup, as countNode registered it there.
+// disposeRow frees a row left out of an Each; a waiting row's node count returns through its scope's cleanup (sandboxed).
 func (r *runtime) disposeRow(w *row) {
 	r.dropPlaceholder(w)
-	w.scope.Dispose()
+	if w.scope != nil {
+		w.scope.Dispose()
+	}
 }
 
 // dropPlaceholder takes a waiting row's placeholder out and releases it.

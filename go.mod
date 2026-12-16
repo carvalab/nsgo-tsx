@@ -50,3 +50,5 @@ require (
 	golang.org/x/xerrors v0.0.0-20240903120638-7835f813f4da // indirect
 	rsc.io/qr v0.2.0 // indirect
 )
+
+replace github.com/nsgo-dev/nsgo => github.com/carvalab/nsgo v0.6.1-nightly.20261215.0.20261216062807-6c81a3e54729

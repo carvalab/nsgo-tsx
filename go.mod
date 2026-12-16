@@ -51,4 +51,4 @@ require (
 	rsc.io/qr v0.2.0 // indirect
 )
 
-replace github.com/nsgo-dev/nsgo => github.com/carvalab/nsgo v0.6.1-nightly.20261215.0.20261216062807-6c81a3e54729
+replace github.com/nsgo-dev/nsgo => github.com/carvalab/nsgo v0.6.1-nightly.20261215.0.20261216080018-ec72c60a61f2

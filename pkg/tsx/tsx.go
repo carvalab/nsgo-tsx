@@ -89,8 +89,10 @@ type runtime struct {
 	modules map[string]*js.Object
 	// warned holds the warnings given, each given once.
 	warned map[string]bool
-	timers timers
-	anim   animClasses
+	// indexVals are the JS numbers of row indexes, made once and kept.
+	indexVals []js.Value
+	timers    timers
+	anim      animClasses
 	// assets are the data: URLs of the asset: URLs a bundle ships.
 	assets map[string]string
 	// blobs are the blob: URLs URL.createObjectURL made, until revoked.

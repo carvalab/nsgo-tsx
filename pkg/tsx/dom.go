@@ -44,11 +44,11 @@ const (
 // node is a node of the renderer: its links and JS object, and the props of
 // its kind, which props holds behind one pointer.
 type node struct {
-	r        *runtime
-	elem     *core.Element // nil for raw text
-	parent   *node
-	children []*node
-	obj      *js.Object
+	r    *runtime
+	elem *core.Element // nil for raw text
+	// Children are a doubly linked list as NSH's dom.rs keeps them: first and last are its ends, next and prev its links.
+	parent, first, last, next, prev *node
+	obj                             *js.Object
 	// props are the props of the node's kind: *viewNode, *textNode,
 	// *scrollNode, *inputNode or *imageNode for a host element, *faceNode
 	// for a Go component, *rawText for raw text, nil for a region.
@@ -302,20 +302,32 @@ func (r *runtime) insertBefore(p, c, marker *node) {
 		panic(r.vm.NewTypeError("nsgo: a node cannot go inside itself"))
 	}
 	// The DOM leaves a node inserted before itself where it is; reconcile's
-	// swap asks it of the middle pair when an even list reverses.
-	if c == marker && c.parent == p {
+	// swap asks it of the middle pair when an even list reverses. A node
+	// already in place does not move, as NSH's insert_before does.
+	if marker != nil && marker.parent != p {
+		marker = nil
+	}
+	if c.parent == p && (c == marker || c.next == marker) {
 		return
 	}
 	if c.parent != nil {
 		r.removeChild(c.parent, c)
 	}
-	i := len(p.children)
+	prev, next := p.last, (*node)(nil)
 	if marker != nil {
-		if j := slices.Index(p.children, marker); j >= 0 {
-			i = j
-		}
+		prev, next = marker.prev, marker
 	}
-	p.children = slices.Insert(p.children, i, c)
+	c.prev, c.next = prev, next
+	if next != nil {
+		next.prev = c
+	} else {
+		p.last = c
+	}
+	if prev != nil {
+		prev.next = c
+	} else {
+		p.first = c
+	}
 	c.parent = p
 	switch {
 	case p.kind == kindText:
@@ -326,17 +338,25 @@ func (r *runtime) insertBefore(p, c, marker *node) {
 		if c.kind == kindFace {
 			r.mountFace(c)
 		}
-		p.box().Insert(c.elem, r.nextElement(p, i+1))
+		p.box().Insert(c.elem, r.nextElement(c.next))
 		if c.kind == kindText {
 			r.textChanged(c)
 		}
 	}
 }
 
-// nextElement is the element of the first of p's children from i on that
-// has one in core: what an insert at i goes before.
-func (r *runtime) nextElement(p *node, i int) *core.Element {
-	for _, c := range p.children[i:] {
+// childSlice returns n's children in order.
+func (n *node) childSlice() []*node {
+	var out []*node
+	for c := n.first; c != nil; c = c.next {
+		out = append(out, c)
+	}
+	return out
+}
+
+// nextElement is the element of the first of the nodes from c on that has one in core: what an insert before c goes before.
+func (r *runtime) nextElement(c *node) *core.Element {
+	for ; c != nil; c = c.next {
 		if c.kind != kindRaw {
 			return c.elem
 		}
@@ -346,12 +366,20 @@ func (r *runtime) nextElement(p *node, i int) *core.Element {
 
 // removeChild takes c out of p's children; it stays until its owner goes.
 func (r *runtime) removeChild(p, c *node) {
-	i := slices.Index(p.children, c)
-	if i < 0 {
+	if c.parent != p {
 		return
 	}
-	p.children = slices.Delete(p.children, i, i+1)
-	c.parent = nil
+	if c.prev != nil {
+		c.prev.next = c.next
+	} else {
+		p.first = c.next
+	}
+	if c.next != nil {
+		c.next.prev = c.prev
+	} else {
+		p.last = c.prev
+	}
+	c.parent, c.prev, c.next = nil, nil, nil
 	if p.kind == kindText {
 		r.textChanged(p)
 	} else if c.elem != nil {
@@ -360,14 +388,7 @@ func (r *runtime) removeChild(p, c *node) {
 }
 
 // nextSibling is the node after c among its parent's children.
-func nextSibling(c *node) *node {
-	if p := c.parent; p != nil {
-		if i := slices.Index(p.children, c); i >= 0 && i+1 < len(p.children) {
-			return p.children[i+1]
-		}
-	}
-	return nil
-}
+func nextSibling(c *node) *node { return c.next }
 
 // textChanged sets the outermost <Text> around n again, with the texts
 // inside it as spans.
@@ -389,7 +410,7 @@ func (r *runtime) textChanged(n *node) {
 // spans appends the spans of text n's children, styled over style and
 // class, pressed with the nearest press and long press around them.
 func (r *runtime) spans(n *node, out []core.Span, style core.Style, class string, press, long func(core.PressEvent)) []core.Span {
-	for _, c := range n.children {
+	for c := n.first; c != nil; c = c.next {
 		switch c.kind {
 		case kindRaw:
 			out = append(out, core.Span{Content: c.props.(*rawText).text, Style: style, Class: class, OnPress: press, OnLongPress: long})
@@ -934,12 +955,12 @@ func (r *runtime) mount(call js.FunctionCall) js.Value {
 	if _, ok := props.(*js.Object); !ok {
 		props = r.vm.NewObject()
 	}
-	before := slices.Clone(r.root.children)
+	before := r.root.childSlice()
 	owner := r.cx.Child()
 	owner.Run(func() { r.insertValue(r.root, r.call(app, props), nil) })
 	return r.function(func(js.FunctionCall) js.Value {
 		owner.Dispose()
-		for _, c := range slices.Clone(r.root.children) {
+		for _, c := range r.root.childSlice() {
 			if !slices.Contains(before, c) {
 				r.removeChild(r.root, c)
 			}

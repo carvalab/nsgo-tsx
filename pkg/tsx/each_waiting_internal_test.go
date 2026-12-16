@@ -126,7 +126,7 @@ func (d *eachDoc) rowsBuilt() int {
 // count is how many of parent's children are n.
 func (d *eachDoc) count(n *node) int {
 	c := 0
-	for _, x := range d.parent.children {
+	for _, x := range d.parent.childSlice() {
 		if x == n {
 			c++
 		}
@@ -136,7 +136,7 @@ func (d *eachDoc) count(n *node) int {
 
 // index is where n sits among parent's children, or -1.
 func (d *eachDoc) index(n *node) int {
-	for i, x := range d.parent.children {
+	for i, x := range d.parent.childSlice() {
 		if x == n {
 			return i
 		}
@@ -148,7 +148,7 @@ func (d *eachDoc) index(n *node) int {
 func (d *eachDoc) duplicates() int {
 	seen := map[*node]bool{}
 	n := 0
-	for _, c := range d.parent.children {
+	for _, c := range d.parent.childSlice() {
 		if seen[c] {
 			n++
 		}
@@ -166,7 +166,7 @@ func textOf(n *node) string {
 			b.WriteString(raw.text)
 			return
 		}
-		for _, c := range n.children {
+		for c := n.first; c != nil; c = c.next {
 			walk(c)
 		}
 	}
@@ -184,7 +184,7 @@ func TestEachShrinksAfterARowBuildsLate(t *testing.T) {
 	}
 	for _, n := range []int{40, 50, 60, 10} {
 		d.setList(n)
-		if got := len(d.parent.children); got != n {
+		if got := len(d.parent.childSlice()); got != n {
 			t.Fatalf("after the list became %d rows the parent has %d children, want %d", n, got, n)
 		}
 		if got := d.duplicates(); got != 0 {
@@ -206,7 +206,7 @@ func TestEachMovesABuiltLateRow(t *testing.T) {
 	if built == late {
 		t.Fatal("row 40 is still its placeholder after it was built")
 	}
-	if got := d.parent.children[40]; got != built {
+	if got := d.parent.childSlice()[40]; got != built {
 		t.Fatal("row 40 is not the row built late after it was built")
 	}
 	if got := textOf(built); got != "row 40 off" {
@@ -216,7 +216,7 @@ func TestEachMovesABuiltLateRow(t *testing.T) {
 		t.Fatalf("the row built late appears %d times after it was built, want 1", got)
 	}
 	d.moveToFront(40)
-	if got := len(d.parent.children); got != 100 {
+	if got := len(d.parent.childSlice()); got != 100 {
 		t.Fatalf("after the move the parent has %d children, want 100", got)
 	}
 	if got := d.duplicates(); got != 0 {
@@ -252,18 +252,18 @@ func TestEachTogglesAnIfRowBuiltLate(t *testing.T) {
 	}, (i) => i);
 `)
 	d.build(40)
-	if got := len(d.parent.children); got != 100 {
+	if got := len(d.parent.childSlice()); got != 100 {
 		t.Fatalf("after the row built late the parent has %d children, want 100", got)
 	}
-	on := d.parent.children[40]
+	on := d.parent.childSlice()[40]
 	if got := textOf(on); got != "on 40" {
 		t.Fatalf("row 40 shows %q before the toggle, want \"on 40\"", got)
 	}
 	d.r.call(d.extras.Get("on").(*js.Object).Get("set"), d.r.vm.ToValue(false))
-	if got := len(d.parent.children); got != 100 {
+	if got := len(d.parent.childSlice()); got != 100 {
 		t.Fatalf("after the toggle the parent has %d children, want 100", got)
 	}
-	off := d.parent.children[40]
+	off := d.parent.childSlice()[40]
 	if off == on {
 		t.Fatal("the row kept its branch after the toggle")
 	}
@@ -285,7 +285,7 @@ func TestEachMovesAWaitingRow(t *testing.T) {
 		t.Fatal("row 80 is not waiting")
 	}
 	d.moveToFront(80)
-	if got := len(d.parent.children); got != 100 {
+	if got := len(d.parent.childSlice()); got != 100 {
 		t.Fatalf("after the move the parent has %d children, want 100", got)
 	}
 	if got := d.count(waiting); got != 1 {
@@ -295,7 +295,7 @@ func TestEachMovesAWaitingRow(t *testing.T) {
 		t.Errorf("the waiting row is at %d after the move, want 0", got)
 	}
 	d.setList(50)
-	if got := len(d.parent.children); got != 50 {
+	if got := len(d.parent.childSlice()); got != 50 {
 		t.Fatalf("after the list became 50 rows the parent has %d children, want 50", got)
 	}
 	if got := d.count(waiting); got != 0 {
@@ -308,7 +308,7 @@ func TestEachMovesAWaitingRow(t *testing.T) {
 func TestEachClearsAndRestoresTheList(t *testing.T) {
 	d := newEachDoc(t, eachPrelude)
 	d.setList(0)
-	if got := len(d.parent.children); got != 0 {
+	if got := len(d.parent.childSlice()); got != 0 {
 		t.Fatalf("after the list emptied the parent has %d children, want 0", got)
 	}
 	if got := len(d.nodes()); got != 0 {
@@ -316,7 +316,7 @@ func TestEachClearsAndRestoresTheList(t *testing.T) {
 	}
 	before := d.rowsBuilt()
 	d.setList(100)
-	if got := len(d.parent.children); got != 100 {
+	if got := len(d.parent.childSlice()); got != 100 {
 		t.Fatalf("after the list came back the parent has %d children, want 100", got)
 	}
 	if got := d.duplicates(); got != 0 {
@@ -333,7 +333,7 @@ func TestEachClearsAndRestoresTheList(t *testing.T) {
 func TestEachKeepsABuiltRowsState(t *testing.T) {
 	d := newEachDoc(t, eachPrelude)
 	d.build(40)
-	row := d.parent.children[40]
+	row := d.parent.childSlice()[40]
 	if got := textOf(row); got != "row 40 off" {
 		t.Fatalf("row 40 shows %q, want \"row 40 off\"", got)
 	}
@@ -457,7 +457,7 @@ func TestEachSurvivesARowRenderThatDropsItsOwnRow(t *testing.T) {
 	}, (i) => i);
 `)
 	d.build(40)
-	if got := len(d.parent.children); got != 40 {
+	if got := len(d.parent.childSlice()); got != 40 {
 		t.Fatalf("after the row dropped its own row the parent has %d children, want 40", got)
 	}
 	if got := len(d.nodes()); got != 40 {

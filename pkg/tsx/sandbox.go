@@ -219,7 +219,7 @@ func (r *runtime) renderExport(name string, props map[string]any) {
 		}
 		input = r.vm.ToObject(r.vm.ToValue(copied))
 	}
-	for _, child := range slices.Clone(r.root.children) {
+	for _, child := range r.root.childSlice() {
 		r.removeChild(r.root, child)
 	}
 	owner := r.cx.Child()

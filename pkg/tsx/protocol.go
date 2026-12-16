@@ -165,7 +165,7 @@ func (r *runtime) decodeProp(n *node, name string, v js.Value) bool {
 func (r *runtime) scrollContent(n *node, p *scrollNode, name string, v js.Value) {
 	if p.content == nil {
 		p.content = r.newCoreElement(r.cx, core.View{})
-		for _, c := range n.children {
+		for c := n.first; c != nil; c = c.next {
 			if c.kind != kindRaw {
 				n.elem.Remove(c.elem)
 				p.content.Insert(c.elem, nil)

@@ -102,6 +102,59 @@ mount(App);`)
 	}
 }
 
+// TestMentionKeysReachTheAppsList presses arrows and Enter while a mention is typed: the list takes them while it has rows, and Enter starts a new line once it has none.
+func TestMentionKeysReachTheAppsList(t *testing.T) {
+	app := run(t, `import { mount, signal, Text, View } from "nsgo";
+import { createRichEditor, StarterKit, Mention } from "nsgo/base";
+import { RichEditor } from "nsgo/ui";
+const heard = signal("");
+const rows = signal(true);
+const editor = createRichEditor({ extensions: [StarterKit(), Mention({ onKey: (key) => {
+	heard.set(heard() + key + ";");
+	return rows() && (key === "ArrowDown" || key === "Enter");
+} }).configure({ char: "#" })], markdown: "" });
+const state = signal("");
+editor.on("transaction", () => { const s = editor.suggestion("mention"); state.set([s?.active, s?.text].join(" ")); });
+let wrong = "";
+try { createRichEditor({ extensions: [StarterKit(), Mention().configure({ onKey: () => true })] }); } catch (e) { wrong = String(e); }
+mount(() => <View>
+	<RichEditor testID="editor" editor={editor} style={{ width: 400, height: 200 }} />
+	<Text testID="heard">{() => "heard " + heard()}</Text>
+	<Text testID="state">{state}</Text>
+	<Text testID="wrong">{wrong}</Text>
+	<Text testID="empty" onPress={() => rows.set(false)}>Empty</Text>
+</View>);`)
+	if got := app.Find("id:wrong").Text; !strings.Contains(got, "give onKey to Mention()") {
+		t.Errorf("configure({ onKey }) reported %q", got)
+	}
+	app.Press("id:rich-editor-content")
+	app.Key("enter")
+	if got := app.Find("id:heard").Text; got != "heard " {
+		t.Fatalf("an idle mention heard %q", got)
+	}
+	app.Type("role:textbox", "#al")
+	if got := app.Find("id:state").Text; got != "true #al" {
+		t.Fatalf("suggestion is %q", got)
+	}
+	app.Key("down")
+	app.Key("enter")
+	if got := app.Find("id:heard").Text; got != "heard ArrowDown;Enter;" {
+		t.Fatalf("with rows it heard %q", got)
+	}
+	if got := app.Find("id:state").Text; got != "true #al" {
+		t.Fatalf("a key the list took left the suggestion %q", got)
+	}
+	app.Press("id:empty")
+	app.Press("id:rich-editor-content")
+	app.Key("enter")
+	if got := app.Find("id:heard").Text; got != "heard ArrowDown;Enter;Enter;" {
+		t.Fatalf("without rows it heard %q", got)
+	}
+	if got := app.Find("id:state").Text; strings.HasPrefix(got, "true") {
+		t.Fatalf("Enter on an empty list started no line: %q", got)
+	}
+}
+
 func TestStyledRichEditor(t *testing.T) {
 	app := run(t, `import { mount } from "nsgo";
 import { createRichEditor } from "nsgo/base";

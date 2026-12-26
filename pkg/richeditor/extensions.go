@@ -124,11 +124,34 @@ func TableKit(options map[string]any) *Extension {
 	}}
 }
 
-// Mention is Tiptap's mention and its suggestion: char, key, allowSpaces
-// and class.
-func Mention(options map[string]any) *Extension {
-	return &Extension{name: "mention", options: mergeDeep(nil, options), make: func(_ *Editor, o map[string]any) ([]richeditor.Extension, error) {
-		var s richeditor.SuggestionOptions
+// RichMentionOptions are Mention's: what its suggestion starts with and hears.
+type RichMentionOptions struct {
+	// Char starts it, "@" by default, and Key names it for the session's suggestion(key).
+	Char, Key string
+	// Class goes on the active range.
+	Class string
+	// AllowSpaces lets a query hold spaces.
+	AllowSpaces bool
+	// OnKey hears the keys pressed while it is active but Escape, which dismisses it, and says whether it took each, such as an arrow moving through the app's list. A key it returns false for goes on to the editor.
+	OnKey func(key string) bool
+}
+
+// Mention is Tiptap's mention and its suggestion. Its onKey is given here alone: configure merges data, which holds no functions.
+func Mention(options RichMentionOptions) *Extension {
+	data := map[string]any{}
+	for k, v := range map[string]string{"char": options.Char, "key": options.Key, "class": options.Class} {
+		if v != "" {
+			data[k] = v
+		}
+	}
+	if options.AllowSpaces {
+		data["allowSpaces"] = true
+	}
+	return &Extension{name: "mention", options: data, make: func(_ *Editor, o map[string]any) ([]richeditor.Extension, error) {
+		if o["onKey"] != nil {
+			return nil, typeError("Mention: give onKey to Mention(), not to configure()")
+		}
+		s := richeditor.SuggestionOptions{OnKey: options.OnKey}
 		s.Char, _ = o["char"].(string)
 		s.Key, _ = o["key"].(string)
 		s.Class, _ = o["class"].(string)

@@ -352,3 +352,55 @@ mount(() => <View testID="go" style={{ flex: 1 }} onPress={run}><Text testID="lo
 		}
 	})
 }
+
+// keptByHost is the function a bundle gave the host through host/keep.
+var keptByHost func()
+
+func init() {
+	tsx.RegisterFunctions("host/keep", map[string]any{"keep": func(f func()) { keptByHost = f }})
+}
+
+// A function the bundle gave the host stays held to the bundle's capabilities when the host runs it under an owner of its own.
+func TestSandboxHoldsFunctionsTheHostRuns(t *testing.T) {
+	hasDesktopFiles(t)
+	if runtime.GOOS == "js" {
+		t.Skip("the web runs a bundle with capabilities in a frame of its own")
+	}
+	q := strconv.Quote(t.TempDir())
+	source := `import { Clipboard, mount, signal, Text, View } from "nsgo";
+import { FileDialog, openPath, revealPath } from "nsgo/desktop";
+import { keep } from "host/keep";
+const log = signal([]);
+const calls = {
+	file: () => FileDialog.openFile(),
+	folder: () => FileDialog.openFolder(),
+	save: () => FileDialog.saveFile(),
+	open: () => openPath(` + q + `),
+	reveal: () => revealPath(` + q + `),
+	clipboard: () => Clipboard.readText(),
+};
+keep(() => {
+	for (const [name, fn] of Object.entries(calls)) {
+		fn().then((v) => log.set([...log(), name + ": " + JSON.stringify(v)]), (e) => log.set([...log(), name + ": " + e.code]));
+	}
+});
+mount(() => <View><Text testID="log">{() => log().join("\n")}</Text></View>);
+`
+	p := verified(t, source, nsgopkg.Capabilities{})
+	var host *core.Scope
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		host = cx
+		return tsx.View{Package: p, Sandbox: tsx.Sandbox{Modules: []string{"nsgo/desktop", "host/keep"}}}
+	}, desktopLinux)
+	host.Run(keptByHost)
+	app.Settle()
+	got := app.Find("id:log").Text
+	for _, name := range []string{"file", "folder", "save", "open", "reveal", "clipboard"} {
+		if !strings.Contains(got, name+": "+core.CodeAccessDenied) {
+			t.Errorf("%s was not refused: %s", name, got)
+		}
+	}
+	if n := len(app.FilePicks) + len(app.DirectoryPicks) + len(app.Saves) + len(app.OpenedFiles) + len(app.RevealedFiles); n != 0 {
+		t.Errorf("%d requests reached the platform, want none", n)
+	}
+}

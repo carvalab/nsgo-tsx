@@ -18,7 +18,7 @@ func init() {
 }
 
 func (r *runtime) checkGamepadAccess() error {
-	return r.cx.CheckAccess(core.AccessRequest{Permission: core.AccessGamepad})
+	return r.refusal(core.AccessRequest{Permission: core.AccessGamepad})
 }
 
 func (r *runtime) gamepadSupported(_ js.FunctionCall) js.Value {

@@ -91,7 +91,7 @@ func (r *runtime) fileDialog() js.Value {
 			err := r.desktopFiles("FileDialog." + name)
 			if err == nil {
 				// core leaves the picker's permission to the runtime, the host's own Access included.
-				err = r.cx.CheckAccess(core.AccessRequest{Permission: core.AccessPicker})
+				err = r.refusal(core.AccessRequest{Permission: core.AccessPicker})
 			}
 			var options dialogOptions
 			if err == nil {

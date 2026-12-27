@@ -1,5 +1,6 @@
 // The nsgo/desktop module: what macOS, Windows, Linux and browsers in the
-// desktop idiom have. Elsewhere its calls do nothing.
+// desktop idiom have. Elsewhere its calls do nothing. FileDialog, openPath and
+// revealPath are macOS's, Windows' and Linux's alone, and reject elsewhere.
 
 import type { Accessor, Permission, PermissionStatus } from "./index";
 import type { Bounds, ImageSource, Point, Size } from "./types";
@@ -110,3 +111,38 @@ export interface PermissionGuide {
 }
 /** Opens the system settings page for `permission` and guides the user to grant it on desktops; elsewhere `result` resolves with the current status at once. */
 export declare function guide(permission: Permission, options?: GuideOptions | null): PermissionGuide;
+/** A group of file types a dialog offers: `{ name: "Markdown", extensions: ["md", "markdown"] }`. `".md"` and `"*.md"` name the same files as `"md"`. */
+export interface FileFilter { name: string; extensions: string[] }
+/** What every file dialog takes. */
+export interface OpenFolderOptions {
+  title?: string;
+  /** The label of the button that confirms. */
+  buttonLabel?: string;
+  /** The folder the dialog starts in, an absolute path. */
+  directory?: string;
+}
+export interface OpenFileOptions extends OpenFolderOptions {
+  /** The files offered. The open dialog has one group of types: several filters offer all their extensions together. */
+  filters?: FileFilter[];
+}
+export interface SaveFileOptions extends OpenFolderOptions {
+  /** The file name suggested. */
+  fileName?: string;
+  filters?: FileFilter[];
+}
+export interface FileDialogModule {
+  /** Resolves with the picked file's absolute path, or `null` when the user cancels. */
+  openFile(options?: OpenFileOptions): Promise<string | null>;
+  /** Resolves with the picked paths, at most 100, or `[]` when the user cancels. */
+  openFiles(options?: OpenFileOptions): Promise<string[]>;
+  openFolder(options?: OpenFolderOptions): Promise<string | null>;
+  openFolders(options?: OpenFolderOptions): Promise<string[]>;
+  /** Resolves with the path to save to, which the dialog does not write, or `null` when the user cancels. */
+  saveFile(options?: SaveFileOptions): Promise<string | null>;
+}
+/** The system's open and save dialogs, on macOS, Windows and Linux; elsewhere they reject with `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM`. Sandboxes with capabilities need `picker`. */
+export declare const FileDialog: FileDialogModule;
+/** Opens the file or folder at the absolute `path` in its default app, which runs a program or a script. Desktop only; code held to capabilities rejects with `ERR_ACCESS_DENIED`. */
+export declare function openPath(path: string): Promise<void>;
+/** Shows the file or folder at the absolute `path` selected in the file manager. Desktop only; code held to capabilities rejects with `ERR_ACCESS_DENIED`. */
+export declare function revealPath(path: string): Promise<void>;

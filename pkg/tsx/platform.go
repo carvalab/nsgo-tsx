@@ -50,6 +50,9 @@ func init() {
 			})
 		}},
 		{"Tray", (*runtime).trayModule},
+		{"FileDialog", (*runtime).fileDialog},
+		localPath("openPath", openPath),
+		localPath("revealPath", revealPath),
 		{"Application", (*runtime).applicationModule},
 		{"displays", func(r *runtime) js.Value {
 			return r.accessor(func() js.Value {

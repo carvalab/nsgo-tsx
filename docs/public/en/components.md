@@ -113,7 +113,7 @@ function Mail() {
 | `nsgo/ui` | Styled UI controls (`Button`, `Input`, `Field`, `Tree`, `Toasts`, `NavHeader`, …) | `_ "github.com/nsgo-dev/nsgo-tsx/pkg/ui"` |
 | `nsgo/ui/chat` | Chat transcript, turns, composer and `ConversationState` | `_ "github.com/nsgo-dev/nsgo-tsx/pkg/ui/chat"` |
 | `nsgo/mobile` | Mobile APIs and components (`BackHandler`, …) | Built in |
-| `nsgo/desktop` | Desktop APIs (`Window`, `currentWindow`, `Menu`, `Tray`, `Application`, `titleBar`, `displays`, `guide`, …) | Built in |
+| `nsgo/desktop` | Desktop APIs (`Window`, `currentWindow`, `Menu`, `Tray`, `Application`, `titleBar`, `displays`, `guide`, `FileDialog`, `openPath`, `revealPath`, …) | Built in |
 | `nsgo/web` | Web document `<Head>` component | Built in |
 | `nsgo/gamepad` | Game controllers (`supported`, `pads`, `state`, `Button`, `Axis`); needs `gamepad` capability in sandboxes | Built in |
 | `nsgo/audio` | Sound playback (`supported`, `loadSound`); needs `audio` capability in sandboxes | Built in |
@@ -121,7 +121,7 @@ function Mail() {
 | `nsgo/i18n` | The app's text from its `locales/` files (`t`, `setLocale`, `language`, `availableLocales`, `addTranslations`); [localization](localization.md) | Built in |
 | `nsgo/test` | Headless testing (`open`, `test`, `expect`, manual clock, pickers) | Enabled in `nsgo test` |
 
-`nsgo/mobile` and `nsgo/desktop` are safe to import on every platform; where they do not apply, calls are no-ops and components render nothing.
+`nsgo/mobile` and `nsgo/desktop` are safe to import on every platform; where they do not apply, calls are no-ops and components render nothing, but for the [file dialogs and local paths](#open-and-save-files), which reject.
 
 ## Optional session and rich components
 
@@ -168,6 +168,32 @@ function Bar() {
 - `Application.on("reopen", listener)` runs the listener when the user opens the app again while it runs, and returns the function that stops it; `Application.quit()` ends the app.
 - `displays()` reports the screens, tracked, and `currentWindow()` is the app's window, which `Window` acts on, also from a view in another window.
 - `<TitleBar>` reads the title bar area of the window it draws in, so a bar in a second window keeps clear of that window's controls.
+
+## Open and save files
+
+A desktop app asks for paths with the system's dialogs and hands them to their default app or the file manager:
+
+```tsx
+import { FileDialog, revealPath } from "nsgo/desktop";
+import { exportReport } from "app/native"; // a Go function the app registers
+
+async function save() {
+  const path = await FileDialog.saveFile({
+    fileName: "Report.md",
+    filters: [{ name: "Markdown", extensions: ["md"] }],
+  });
+  if (!path) return;
+  await exportReport(path);
+  await revealPath(path);
+}
+```
+
+- `FileDialog.openFile`, `openFolder` and `saveFile` resolve with an absolute path, or `null` when the user cancels; `openFiles` and `openFolders` resolve with at most 100 paths, or `[]`.
+- All take `title`, `buttonLabel` and `directory`, the absolute folder to start in; `openFile`, `openFiles` and `saveFile` take `filters`, and `saveFile` a `fileName`. The open dialog has one group of file types, so several filters offer all their extensions together.
+- A dialog reads and writes nothing, and TSX has no file system module: a [Go function](go-interop.md#register-go-functions-and-statics) reads or writes the path.
+- `openPath(path)` opens a file or folder in its default app, which runs a program or a script; `revealPath(path)` shows it in the file manager.
+- They are macOS's, Windows' and Linux's: elsewhere they reject with `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM`.
+- A sandbox needs `nsgo/desktop` in `Sandbox.Modules`. `openPath` and `revealPath` can run programs, so naming another export does not give them: name the module, `"*"` or each of them. Under capabilities the dialogs need `picker`, and `openPath` and `revealPath` reject with `ERR_ACCESS_DENIED`.
 
 ## Track application addresses
 

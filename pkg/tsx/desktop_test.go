@@ -362,7 +362,7 @@ mount(App);`, desktopLinux)
 	}
 }
 
-// Tray, Application and Application.quit stay withheld from sandboxes unless
+// Tray, Application, Application.quit, openPath and revealPath stay withheld from sandboxes unless
 // Sandbox.Modules names them.
 func TestDesktopSandboxWithholdsTrayAndApplication(t *testing.T) {
 	attempts := `
@@ -370,17 +370,25 @@ func TestDesktopSandboxWithholdsTrayAndApplication(t *testing.T) {
 	app: async () => typeof (await import("nsgo/desktop")).Application,
 	on: async () => { const a = (await import("nsgo/desktop")).Application; return a ? typeof a.on : "none"; },
 	quit: async () => { const a = (await import("nsgo/desktop")).Application; return a ? typeof a.quit : "none"; },
+	open: async () => typeof (await import("nsgo/desktop")).openPath,
+	reveal: async () => typeof (await import("nsgo/desktop")).revealPath,
 	`
 	got := results(t, attempts, nsgopkg.Capabilities{}, tsx.Sandbox{Modules: []string{"nsgo/desktop.guide"}})
-	if got["tray"] != "undefined" || got["app"] != "undefined" {
+	if got["tray"] != "undefined" || got["app"] != "undefined" || got["open"] != "undefined" || got["reveal"] != "undefined" {
 		t.Errorf("with guide only: %v", got)
 	}
 	got = results(t, attempts, nsgopkg.Capabilities{}, tsx.Sandbox{Modules: []string{"nsgo/desktop.Application"}})
 	if got["tray"] != "undefined" || got["on"] != "function" || got["quit"] != "undefined" {
 		t.Errorf("with Application only: %v", got)
 	}
-	got = results(t, attempts, nsgopkg.Capabilities{}, tsx.Sandbox{Modules: []string{"nsgo/desktop.Tray", "nsgo/desktop.Application", "nsgo/desktop.Application.quit"}})
-	if got["tray"] != "object" || got["on"] != "function" || got["quit"] != "function" {
+	got = results(t, attempts, nsgopkg.Capabilities{}, tsx.Sandbox{Modules: []string{"nsgo/desktop.Tray", "nsgo/desktop.Application", "nsgo/desktop.Application.quit", "nsgo/desktop.openPath", "nsgo/desktop.revealPath"}})
+	if got["tray"] != "object" || got["on"] != "function" || got["quit"] != "function" || got["open"] != "function" || got["reveal"] != "function" {
 		t.Errorf("with all named: %v", got)
+	}
+	for _, module := range []string{"nsgo/desktop", "*"} {
+		got = results(t, attempts, nsgopkg.Capabilities{}, tsx.Sandbox{Modules: []string{module}})
+		if got["open"] != "function" || got["reveal"] != "function" {
+			t.Errorf("with %s: %v", module, got)
+		}
 	}
 }

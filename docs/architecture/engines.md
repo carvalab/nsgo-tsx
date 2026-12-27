@@ -1,6 +1,6 @@
 # Engines and NSH
 
-TSX began as a Go port of NSH's TypeScript runtime, part by part; it now grows its own way, so nothing checks it against NSH's apps. This subject maps the ports, explains the two JavaScript engines, and records where TSX departs from NSH.
+TSX began as a Go port of NSH's TypeScript runtime, part by part; it now grows its own way, so nothing checks it against NSH's apps.
 
 ## The ports
 
@@ -15,7 +15,7 @@ TSX began as a Go port of NSH's TypeScript runtime, part by part; it now grows i
 | `nsh-js` `hot.rs`, `chunks.rs` | `pkg/bundler/hot.go`, `split.go` (their runtimes), `pkg/tsx/components.go` | Hot updates; chunks loaded on demand |
 | `nsh-js` `animated.rs`, `touch.rs`, `canvas.rs` | `pkg/tsx`: `animated.go`, `touch.go`, `canvas.go` | Animation, gestures and the responder, Canvas 2D |
 | `nsh-js` `i18n.rs`, `nsh-core` `i18n.rs`, `nsh-i18n` | `pkg/tsx`: `translations.go`, `i18n.go`; `pkg/compiler/app.go` | An app's text: `t`, `setLocale`, the languages and the fallbacks; `locales/` files |
-| `nsh-js` `env.rs`, `platform_modules.rs`, `desktop.rs`, `host_channel.rs`, `nsh-base`'s `title_bar.rs` | `pkg/tsx`: `env.go`, `platform.go`, `desktop.go`, `services.go`, `host.go` | The environment, services, `nsgo/mobile`, `nsgo/desktop`, `TitleBar`, `host` |
+| `nsh-js` `env.rs`, `platform_modules.rs`, `desktop.rs`, `host_channel.rs`, `nsh-base`'s `title_bar.rs`, `nsh-core`'s `desktop_files.rs` | `pkg/tsx`: `env.go`, `platform.go`, `desktop.go`, `services.go`, `host.go`, `filedialog.go` | The environment, services, `nsgo/mobile`, `nsgo/desktop`, `TitleBar`, `host` |
 | `nsh-js` `web/` | `pkg/websrc/web.js`, `pkg/tsx`: `web.go`, `intl.js`, `intl.go` | Web APIs and `Intl` |
 | `nsh-js` `sandbox.rs`, `nsh-core` `access.rs` | `pkg/tsx/sandbox.go`, NSGo's `core/access.go` | Time budgets, stack depth, hardening, quotas; capabilities |
 | `nsh-js` `declarations.rs` | `pkg/tsx/declarations.go`, `pkg/types/*.d.ts` | `.nsgo/types` |
@@ -32,7 +32,7 @@ Read the NSH file before changing its port, and keep the port's names and order 
 
 The native adapter (`moejs*.go`) works on moejs's `engine` package: a call from Go into JS runs the promise jobs as the outermost one returns, and a Go panic unwinds the JS frames to the Go code that called JS, which finds the realm restored (`CallState`). It makes Go values objects whose prototype holds their type's methods and fields, as the browser adapter does. The browser adapter implements the operations through `syscall/js`.
 
-CI runs the shared JavaScript API and TSX runtime suites on moejs and in Chromium (`go tool nsgo test -target web ./internal/js` and `go tool nsgo test -target web ./pkg/tsx`).
+CI runs the JavaScript API and TSX runtime suites on moejs and in Chromium (`go tool nsgo test -target web ./internal/js` and `go tool nsgo test -target web ./pkg/tsx`).
 
 The alternatives to moejs fail a [principle](../../AGENTS.md#principles) or a target:
 
@@ -111,6 +111,7 @@ Each `js.Runtime` on the web is a realm of its own, a hidden iframe of the page'
 | `nsh/i18n` and the shown language read through `nsh`'s `locale()` | `nsgo/i18n` also has `language()`, and NSGo's `i18n.Catalog.Match` picks the shown language from the app's one locale | An app's locale and its text's language differ (`zh-CN` shows `zh-Hans`), as NSGo's own text already has it; NSGo has no list of the user's preferred languages to pick from |
 | A `TitleBar` that measures where it is in the window again when a container around it moves it without changing its frame in that container, and animates its insets as the controls come into a full-screen bar | It measures from its `OnLayout`, when its own frame changes, and sets the insets at once | NSGo reports a view's layout when its frame in its parent changes, and the bar's own width changes whenever a pane beside it does; a delay to the insets would need a transition on padding |
 | `Tray.set` replacing one icon's options, with title runs, colors and a placement | `Tray.set` making the app's icon once over `desktop.NewTray` and following its title, tooltip, drawing, menu and click; `title` is a plain string beside the icon, which only macOS shows | `desktop.Tray` takes a string title, and a view that draws the icon |
+| `openPath` takes what `fs.read` grants or the user picked | A pick grants nothing and capabilities open nothing; open filters merge, 100 picks at most | TSX has no `fs`; NSGo grants no `open`, one type group |
 | `Application.on` with a payload for each event it reports | `on("reopen")` alone | The rest of the app's events are not in `nsgo/desktop` yet |
 | `nsh.json` | `nsgo.yaml` | Configuration is YAML |
 | `nsh check` downloads `tsc` from npm | `go run` builds it | Only Go is assumed |

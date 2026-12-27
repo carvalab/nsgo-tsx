@@ -113,7 +113,7 @@ function Mail() {
 | `nsgo/ui` | 样式化 UI 控件（`Button`、`Input`、`Field`、`Tree`、`Toasts`、`NavHeader` 等） | `_ "github.com/nsgo-dev/nsgo-tsx/pkg/ui"` |
 | `nsgo/ui/chat` | 聊天记录、对话轮次、输入框与 `ConversationState` | `_ "github.com/nsgo-dev/nsgo-tsx/pkg/ui/chat"` |
 | `nsgo/mobile` | 移动端 API 与组件（`BackHandler` 等） | 内置 |
-| `nsgo/desktop` | 桌面端 API（`Window`、`currentWindow`、`Menu`、`Tray`、`Application`、`titleBar`、`displays`、`guide` 等） | 内置 |
+| `nsgo/desktop` | 桌面端 API（`Window`、`currentWindow`、`Menu`、`Tray`、`Application`、`titleBar`、`displays`、`guide`、`FileDialog`、`openPath`、`revealPath` 等） | 内置 |
 | `nsgo/web` | Web 文档 `<Head>` 组件 | 内置 |
 | `nsgo/gamepad` | 游戏手柄（`supported`、`pads`、`state`、`Button`、`Axis`）；沙盒中需 `gamepad` 权限 | 内置 |
 | `nsgo/audio` | 音效播放（`supported`、`loadSound`）；沙盒中需 `audio` 权限 | 内置 |
@@ -121,7 +121,7 @@ function Mail() {
 | `nsgo/i18n` | 应用文案，来自其 `locales/` 文件（`t`、`setLocale`、`language`、`availableLocales`、`addTranslations`）；见[本地化](localization.md) | 内置 |
 | `nsgo/test` | 无头测试（`open`、`test`、`expect`、手动时钟、选择器模拟） | 在 `nsgo test` 中自动启用 |
 
-`nsgo/mobile` 与 `nsgo/desktop` 可在所有平台安全导入；在不适用的平台上，调用为空操作，组件不渲染任何内容。
+`nsgo/mobile` 与 `nsgo/desktop` 可在所有平台安全导入；在不适用的平台上，调用为空操作，组件不渲染任何内容；[文件对话框与本地路径](#打开与保存文件)除外，它们会被拒绝。
 
 ## 可选会话型与富内容组件
 
@@ -168,6 +168,32 @@ function Bar() {
 - `Application.on("reopen", listener)` 在应用运行中再次被打开时调用监听器，并返回停止监听的函数；`Application.quit()` 结束应用。
 - `displays()` 以响应式方式返回各显示器信息，`currentWindow()` 是应用自身的窗口，也是 `Window` 作用的窗口；在另一个窗口的视图中调用时也是如此。
 - `<TitleBar>` 读取它所在窗口的标题栏区域，因此第二个窗口中的标题栏会避开该窗口的窗口控件。
+
+## 打开与保存文件
+
+桌面端应用用系统对话框取得路径，再交给默认应用或文件管理器：
+
+```tsx
+import { FileDialog, revealPath } from "nsgo/desktop";
+import { exportReport } from "app/native"; // 应用注册的 Go 函数
+
+async function save() {
+  const path = await FileDialog.saveFile({
+    fileName: "Report.md",
+    filters: [{ name: "Markdown", extensions: ["md"] }],
+  });
+  if (!path) return;
+  await exportReport(path);
+  await revealPath(path);
+}
+```
+
+- `FileDialog.openFile`、`openFolder` 与 `saveFile` 以绝对路径兑现，用户取消时为 `null`；`openFiles` 与 `openFolders` 最多返回 100 个路径，取消时为 `[]`。
+- 它们都接受 `title`、`buttonLabel` 与 `directory`（起始文件夹的绝对路径）；`openFile`、`openFiles` 与 `saveFile` 还接受 `filters`，`saveFile` 另接受 `fileName`。打开对话框只有一组文件类型，因此多个过滤器的扩展名会合并提供。
+- 对话框不读写任何内容，TSX 也没有文件系统模块：读写该路径由 [Go 函数](go-interop.md#注册-go-函数与静态方法)完成。
+- `openPath(path)` 用默认应用打开文件或文件夹，对程序或脚本即是运行它；`revealPath(path)` 在文件管理器中显示它。
+- 它们仅适用于 macOS、Windows 与 Linux：其他平台上以 `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM` 拒绝。
+- 沙盒需在 `Sandbox.Modules` 中放行 `nsgo/desktop`。`openPath` 与 `revealPath` 可能运行程序，因此放行其他导出不会带出它们：需放行整个模块、`"*"` 或逐个列出。声明了权限时，对话框需要 `picker`，`openPath` 与 `revealPath` 以 `ERR_ACCESS_DENIED` 拒绝。
 
 ## 监听应用地址
 

@@ -386,7 +386,7 @@ func (s *sandboxed) importsExport(module, name string) bool {
 	})
 }
 
-// appWide are the exports of NSGo's own modules, and their members, that act on the whole app rather than the view showing them, as Scrollbar.setTheme does: sandboxed bundles get them only as Sandbox.Modules names them. setColorScheme forces every window's appearance, and BackHandler.exitApp leaves the app, and openPath and revealPath hand a file to another program, which openPath may run.
+// appWide are the exports of NSGo's own modules, and their members, that act on the whole app rather than the view showing them, as Scrollbar.setTheme does: sandboxed bundles get them only as Sandbox.Modules names them. setColorScheme forces every window's appearance, BackHandler.exitApp leaves the app, and openPath and revealPath hand a file to another program, which openPath may run.
 var appWide = map[string]bool{"nsgo.setColorScheme": true, "nsgo/mobile.BackHandler.exitApp": true,
 	"nsgo/desktop.Tray": true, "nsgo/desktop.Application": true, "nsgo/desktop.Application.quit": true,
 	"nsgo/desktop.openPath": true, "nsgo/desktop.revealPath": true}
@@ -412,7 +412,17 @@ func (r *runtime) checkAccess(req core.AccessRequest) error {
 	if r.sandbox == nil || !r.sandbox.caps {
 		return nil
 	}
-	return r.cx.CheckAccess(req)
+	return r.refusal(req)
+}
+
+// refusal is the refusal of req by the running owner's Access or the runtime's own, nil when both allow it: a host that runs a function the bundle gave it runs it under its own owner, whose Access says nothing of the bundle's.
+func (r *runtime) refusal(req core.AccessRequest) error {
+	if err := r.cx.CheckAccess(req); err != nil {
+		return err
+	}
+	var err error = core.AccessDenied(req.Permission, req.Resource)
+	r.cx.Run(func() { err = r.cx.CheckAccess(req) })
+	return err
 }
 
 // quota is the failure of a quota of what used up.

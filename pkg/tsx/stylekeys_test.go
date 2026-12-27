@@ -287,3 +287,27 @@ func TestGlassInteractiveNonBoolWarns(t *testing.T) {
 		t.Errorf("expected warning for non-boolean glassInteractive, got %q", logged.String())
 	}
 }
+
+func TestInvalidColorAndBackgroundClipStayUnset(t *testing.T) {
+	var logged strings.Builder
+	prev := log.Writer()
+	log.SetOutput(&logged)
+	t.Cleanup(func() { log.SetOutput(prev) })
+
+	r := decoding()
+	s := r.style(jsValue(t, r, `{color: "not-a-color", borderColor: "not-a-color", backgroundClip: "padding-box"}`))
+	if s.Color != 0 {
+		t.Errorf("invalid color = %#x, want 0 (unset)", s.Color)
+	}
+	if s.BorderColor != 0 || s.BorderColors != core.AllColors(0) {
+		t.Errorf("invalid borderColor = (%#x, %+v), want 0 (unset)", s.BorderColor, s.BorderColors)
+	}
+	if s.BackgroundClip != 0 {
+		t.Errorf("invalid backgroundClip = %v, want 0 (unset)", s.BackgroundClip)
+	}
+	for _, key := range []string{`style key "color"`, `style key "borderColor"`, `style key "backgroundClip"`} {
+		if !strings.Contains(logged.String(), key) {
+			t.Errorf("missing warning for %s in %q", key, logged.String())
+		}
+	}
+}

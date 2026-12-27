@@ -286,20 +286,20 @@ func (r *runtime) styleKey(s *core.Style, key string, v js.Value) {
 		s.Borders.Left = points(v)
 		s.PhysicalBorders.Widths |= core.SideLeft
 	case "borderColor":
-		setBorderColors(s, r.borderColor(key, v))
+		setBorderColors(s, r.setColor(key, v))
 	case "borderTopColor":
-		s.BorderColors.Top = r.borderColor(key, v)
+		s.BorderColors.Top = r.setColor(key, v)
 	case "borderEndColor":
-		s.BorderColors.Right = r.borderColor(key, v)
+		s.BorderColors.Right = r.setColor(key, v)
 	case "borderRightColor":
-		s.BorderColors.Right = r.borderColor(key, v)
+		s.BorderColors.Right = r.setColor(key, v)
 		s.PhysicalBorders.Colors |= core.SideRight
 	case "borderBottomColor":
-		s.BorderColors.Bottom = r.borderColor(key, v)
+		s.BorderColors.Bottom = r.setColor(key, v)
 	case "borderStartColor":
-		s.BorderColors.Left = r.borderColor(key, v)
+		s.BorderColors.Left = r.setColor(key, v)
 	case "borderLeftColor":
-		s.BorderColors.Left = r.borderColor(key, v)
+		s.BorderColors.Left = r.setColor(key, v)
 		s.PhysicalBorders.Colors |= core.SideLeft
 	case "borderStyle":
 		s.BorderStyle = pick(r, key, v, borderStyles)
@@ -465,14 +465,8 @@ func (r *runtime) styleKey(s *core.Style, key string, v js.Value) {
 		s.ObjectPosition = p
 
 	case "color":
-		// currentColor is the text color the view inherits. 0, as
-		// transparent parses, is an unset color, so it is set apart; a value
-		// that does not read stays unset.
-		if c, err := core.ParseColor(v.String()); err == nil {
-			s.Color = core.SetColor(c)
-		} else {
-			r.warn("style key %q: %v", key, err)
-		}
+		// currentColor is the text color the view inherits.
+		s.Color = r.setColor(key, v)
 	case "fontSize":
 		s.FontSize = points(v)
 	case "fontWeight":

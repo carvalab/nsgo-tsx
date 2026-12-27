@@ -36,6 +36,9 @@ type mediaSession struct {
 	// its child holding core's command handler while any action has one.
 	scope, listening *core.Scope
 	published        bool
+	// closed is set as the scope goes, before cleanups of the bundle's that
+	// may still write.
+	closed bool
 }
 
 func (r *runtime) mediaSession() js.Value {
@@ -142,7 +145,7 @@ func (s *mediaSession) readMetadata(v js.Value) *mediaMetadata {
 func (s *mediaSession) root() *core.Scope {
 	if s.scope == nil {
 		s.r.cx.Run(func() { s.scope = s.r.cx.Child() })
-		s.scope.Run(func() { s.scope.Cleanup(s.clear) })
+		s.scope.Run(func() { s.scope.Cleanup(s.close) })
 	}
 	return s.scope
 }
@@ -166,8 +169,9 @@ func (s *mediaSession) listen() {
 // publish shows the metadata and state, and takes them away once there is
 // neither: handlers alone would show a blank card, so they wait for one.
 func (s *mediaSession) publish() {
-	// A closed view's late continuation publishes nothing.
-	if s.r.cx.Disposed() {
+	// A cleanup or late continuation of a closed view publishes nothing.
+	root := s.root()
+	if s.closed {
 		return
 	}
 	if s.metadata == nil && s.state == "none" {
@@ -196,8 +200,13 @@ func (s *mediaSession) publish() {
 	if len(info.Commands) >= 2 && info.Commands[0] == core.MediaPlay && info.Commands[1] == core.MediaPause {
 		info.Commands = append(info.Commands, core.MediaTogglePlayPause)
 	}
-	s.root().SetNowPlaying(info)
+	root.SetNowPlaying(info)
 	s.published = true
+}
+
+func (s *mediaSession) close() {
+	s.clear()
+	s.closed = true
 }
 
 // clear removes what this runtime published.

@@ -192,3 +192,31 @@ mount(() => <Text testID="got">{write()}</Text>);`
 		})
 	}
 }
+
+// A cleanup that pauses the player as its view goes, after what the runtime
+// published was cleared, publishes nothing again.
+func TestMediaSessionWriteWhileClosing(t *testing.T) {
+	p := verified(t, `import { mount, cleanup, MediaSession, Text } from "nsgo";
+mount(() => {
+	MediaSession.metadata = { title: "Song" };
+	MediaSession.playbackState = "playing";
+	MediaSession.setActionHandler("play", () => {});
+	cleanup(() => {
+		MediaSession.playbackState = "paused";
+		MediaSession.setActionHandler("play", () => {});
+	});
+	return <Text>player</Text>;
+});`, nsgopkg.Capabilities{MediaSession: true})
+	var shown *core.Signal[bool]
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		shown = core.NewSignal(cx, true)
+		return core.Show{When: shown.Get, Then: tsx.View{Package: p,
+			Sandbox: tsx.Sandbox{Modules: []string{"nsgo.MediaSession"}, WebUnisolated: true}}.Render}
+	}, withNowPlaying)
+	app.WaitUntil(5*time.Second, func() bool { return published(app) == "Song|||playing|play" })
+	app.Post(func() { shown.Set(false) })
+	app.WaitUntil(5*time.Second, func() bool { return !app.Exists("text:player") })
+	if got := published(app); got != "none" {
+		t.Fatalf("published %q after the view left", got)
+	}
+}

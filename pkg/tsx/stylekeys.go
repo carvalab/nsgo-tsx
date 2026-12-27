@@ -237,6 +237,9 @@ func (r *runtime) styleKey(s *core.Style, key string, v js.Value) {
 		g, ok := cssGradients(v.String())
 		r.check(key, v, ok)
 		s.Gradients = g
+	case "backgroundClip":
+		s.BackgroundClip = pick(r, key, v, map[string]core.BackgroundClip{"border-box": core.BackgroundClipBorderBox,
+			"text": core.BackgroundClipText})
 	case "borderRadius":
 		s.CornerRadius = points(v)
 		s.CornerRadii = core.AllCorners(points(v))
@@ -462,8 +465,14 @@ func (r *runtime) styleKey(s *core.Style, key string, v js.Value) {
 		s.ObjectPosition = p
 
 	case "color":
-		// currentColor is the text color the view inherits.
-		s.Color = r.color(key, v)
+		// currentColor is the text color the view inherits. 0, as
+		// transparent parses, is an unset color, so it is set apart; a value
+		// that does not read stays unset.
+		if c, err := core.ParseColor(v.String()); err == nil {
+			s.Color = core.SetColor(c)
+		} else {
+			r.warn("style key %q: %v", key, err)
+		}
 	case "fontSize":
 		s.FontSize = points(v)
 	case "fontWeight":

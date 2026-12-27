@@ -156,6 +156,10 @@ func TestStyleKeysSetTheirFields(t *testing.T) {
 			return len(s.Filters) == 1 && len(s.BackdropFilters) == 2
 		},
 		`{maskImage: "linear-gradient(red, transparent)"}`: func(s core.Style) bool { return s.Mask != nil },
+		`{color: "transparent"}`:                           func(s core.Style) bool { return s.Color == core.Transparent },
+		`{color: "rgba(0, 0, 0, 0)"}`:                      func(s core.Style) bool { return s.Color == core.Transparent },
+		`{backgroundClip: "text"}`:                         func(s core.Style) bool { return s.BackgroundClip == core.BackgroundClipText },
+		`{backgroundClip: "border-box"}`:                   func(s core.Style) bool { return s.BackgroundClip == core.BackgroundClipBorderBox },
 		`{glassEffect: "clear"}`:                           func(s core.Style) bool { return s.GlassEffect == core.GlassClear },
 		`{glassEffect: "regular", glassInteractive: true}`: func(s core.Style) bool { return s.GlassEffect == core.GlassRegular && s.GlassInteractive },
 		`{glassInteractive: false}`:                        func(s core.Style) bool { return !s.GlassInteractive },
